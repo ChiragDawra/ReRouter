@@ -16,11 +16,13 @@ from flask import Flask, abort, jsonify, request, send_from_directory
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine import FIG_DIR, TRAFFIC_LEVELS, VEHICLES, WEATHERS, get_engine  # noqa: E402
 from api_v2 import bp as api_v2  # noqa: E402
+import ops  # noqa: E402
 
 STATIC = Path(__file__).resolve().parent / "static"
 app = Flask(__name__, static_folder=str(STATIC), static_url_path="/static")
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0  # always serve fresh UI files
 app.register_blueprint(api_v2)
+ops.install(app)
 
 
 class BadRequest(ValueError):

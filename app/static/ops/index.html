@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReRouter · Operations</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#15202b; --mut:#5b6875; --line:#e3e7ec; --ok:#1a7f4b; --bad:#c0392b; --acc:#2563eb; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f141a; --card:#171e26; --ink:#e8edf2; --mut:#9aa7b4; --line:#26303b; } }
+  * { box-sizing:border-box; } body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:18px 24px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  h1 { font-size:18px; margin:0; } .pill { padding:3px 10px; border-radius:99px; font-size:13px; font-weight:600; }
+  .ok { background:#e3f5eb; color:var(--ok); } .bad { background:#fbe5e2; color:var(--bad); }
+  header a { margin-left:auto; color:var(--acc); text-decoration:none; }
+  main { padding:20px 24px; display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); margin:0 0 10px; }
+  .big { display:flex; gap:22px; flex-wrap:wrap; } .big div b { display:block; font-size:26px; } .big div span { color:var(--mut); font-size:13px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; } td,th { padding:6px 4px; border-bottom:1px solid var(--line); text-align:left; }
+  th { color:var(--mut); font-weight:500; } td.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .empty { color:var(--mut); } .bars { display:flex; align-items:flex-end; gap:3px; height:70px; margin-top:8px; }
+  .bars i { flex:1; background:var(--acc); opacity:.75; border-radius:2px 2px 0 0; } .hours { display:flex; justify-content:space-between; color:var(--mut); font-size:11px; }
+  small { color:var(--mut); }
+</style>
+</head>
+<body>
+<header>
+  <h1>ReRouter operations</h1><span id="status" class="pill">Checking…</span><small id="up"></small>
+  <a href="/">Open the app</a>
+</header>
+<main>
+  <section><h2>Service</h2><div class="big" id="svc"></div><p id="net"><small></small></p></section>
+  <section><h2>Model</h2><div id="model"></div></section>
+  <section><h2>Live road reports</h2><div id="reports"></div></section>
+  <section><h2>Requests since start</h2><div id="eps"></div></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const dur = s => s < 90 ? `${s}s` : s < 5400 ? `${Math.round(s/60)} min` : `${(s/3600).toFixed(1)} h`;
+async function tick() {
+  let d;
+  try { d = await (await fetch("/api/v2/ops", {cache:"no-store"})).json(); }
+  catch (e) { $("status").className = "pill bad"; $("status").textContent = "Server not reachable"; return; }
+  const ok = d.models_loaded;
+  $("status").className = "pill " + (ok ? "ok" : "bad");
+  $("status").textContent = ok ? "Running" : "Models not loaded";
+  $("up").textContent = "up " + dur(d.uptime_s);
+  const st = d.store || {};
+  $("svc").innerHTML = [["Live reports", st.reports_live ?? 0], ["Reports ever", st.reports_total ?? 0], ["Trips logged", st.trips_total ?? 0]]
+    .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join("");
+  $("net").innerHTML = d.network ? `<small>Road network: ${esc(d.network.region)} · ${d.network.segments.toLocaleString()} road segments</small>`
+                                 : `<small>No road network file yet: run scripts/fetch_network.py</small>`;
+  const c = d.calibration || {};
+  if (!c.active) $("model").innerHTML = `<p class="empty">CE-2 models only. ${esc(c.note || "")}</p>`;
+  else {
+    const hrs = Array.from({length:24}, (_, h) => c.by_hour?.[h] ?? 1);
+    const max = Math.max(1.2, ...hrs);
+    $("model").innerHTML = `<p>Calibration <b>v${c.version}</b> from <b>${c.trips}</b> real trips, trained ${esc(c.trained_at || "")}.<br>
+      Average error ${c.mae_before_min} → <b>${c.mae_after_min} min</b>${c.holdout ? ` (held-out ${c.holdout.mae_before_min} → ${c.holdout.mae_after_min})` : ""}.</p>
+      <div class="bars">${hrs.map(v => `<i title="${v}×" style="height:${Math.round(v / max * 100)}%"></i>`).join("")}</div>
+      <div class="hours"><span>0h</span><span>6h</span><span>12h</span><span>18h</span><span>23h</span></div>
+      <small>Bar = how much slower (above 1) or faster real trips were than predicted at that hour.</small>`;
+  }
+  const r = d.reports || [];
+  $("reports").innerHTML = r.length ? `<table><tr><th>Road</th><th>Problem</th><th class="n">Confirms</th><th class="n">Ends in</th></tr>${
+    r.map(x => `<tr><td>${esc(x.road || "Unnamed road")}</td><td>${x.kind === "closed" ? "Closed" : "Heavy traffic"}</td><td class="n">${x.confirms}</td><td class="n">${Math.round(x.expires_in_min)} min</td></tr>`).join("")}</table>`
+    : `<p class="empty">No live reports. Report a jam or closure in the app and it shows here for everyone.</p>`;
+  const eps = Object.entries(d.endpoints || {}).sort((a, b) => b[1].requests - a[1].requests);
+  $("eps").innerHTML = eps.length ? `<table><tr><th>Endpoint</th><th class="n">Requests</th><th class="n">Errors</th><th class="n">Avg ms</th></tr>${
+    eps.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v.requests}</td><td class="n">${v.errors}</td><td class="n">${v.avg_ms}</td></tr>`).join("")}</table>`
+    : `<p class="empty">No requests yet.</p>`;
+}
+tick(); setInterval(tick, 5000);
+</script>
+</body>
+</html>

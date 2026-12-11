@@ -1,0 +1,14 @@
+.git
+.github
+.venv
+venv
+**/__pycache__
+**/*.py[cod]
+.DS_Store
+notebooks
+reports
+tests
+docs
+data/osm
+data/rerouter.db*
+models/calibration*.json

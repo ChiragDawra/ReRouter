@@ -1,0 +1,1344 @@
+{
+ "openapi": "3.0.3",
+ "info": {
+  "title": "ReRouter API",
+  "version": "2.0",
+  "description": "Traffic-aware routing on real roads (OpenStreetMap), with travel times from the CE-2 speed and congestion models, drivers' shared reports and a correction learned from finished trips."
+ },
+ "tags": [
+  {
+   "name": "Routing"
+  },
+  {
+   "name": "Map"
+  },
+  {
+   "name": "Community"
+  },
+  {
+   "name": "Model"
+  },
+  {
+   "name": "Operations"
+  }
+ ],
+ "paths": {
+  "/api/v2/info": {
+   "get": {
+    "tags": [
+     "Model"
+    ],
+    "summary": "Region, landmarks, model summary and calibration",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     },
+     "503": {
+      "description": "Road network file not downloaded yet",
+      "content": {
+       "application/json": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/v2/weather": {
+   "get": {
+    "tags": [
+     "Model"
+    ],
+    "summary": "Current weather for the region (Open-Meteo), mapped to the model's weather classes",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/v2/search": {
+   "get": {
+    "tags": [
+     "Map"
+    ],
+    "summary": "Search places and roads by name",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "At least 2 characters"
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      },
+      "description": ""
+     }
+    ]
+   }
+  },
+  "/api/v2/nearest": {
+   "get": {
+    "tags": [
+     "Map"
+    ],
+    "summary": "Snap a map point to the nearest road junction",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     },
+     "400": {
+      "description": "Invalid input: the error says which field",
+      "content": {
+       "application/json": {}
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "lat",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "number"
+      },
+      "description": ""
+     },
+     {
+      "name": "lon",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "number"
+      },
+      "description": ""
+     }
+    ]
+   }
+  },
+  "/api/v2/plan": {
+   "post": {
+    "tags": [
+     "Routing"
+    ],
+    "summary": "Plan a trip: fastest, alternative and shortest routes with time, distance and why",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     },
+     "400": {
+      "description": "Invalid input: the error says which field",
+      "content": {
+       "application/json": {}
+      }
+     },
+     "503": {
+      "description": "Road network file not downloaded yet",
+      "content": {
+       "application/json": {}
+      }
+     }
+    },
+    "description": "Response includes shared_reports.live and how many reported roads each route uses.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "origin",
+         "destination"
+        ],
+        "properties": {
+         "origin": {
+          "type": "object",
+          "required": [
+           "lat",
+           "lon"
+          ],
+          "properties": {
+           "lat": {
+            "type": "number"
+           },
+           "lon": {
+            "type": "number"
+           }
+          }
+         },
+         "destination": {
+          "type": "object",
+          "required": [
+           "lat",
+           "lon"
+          ],
+          "properties": {
+           "lat": {
+            "type": "number"
+           },
+           "lon": {
+            "type": "number"
+           }
+          }
+         },
+         "hour": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23,
+          "default": 9
+         },
+         "minute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 59,
+          "default": 0
+         },
+         "day": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6,
+          "default": 2,
+          "description": "0 = Monday"
+         },
+         "weather": {
+          "type": "string",
+          "enum": [
+           "Clear",
+           "Rain",
+           "Fog",
+           "Storm"
+          ],
+          "default": "Clear"
+         },
+         "vehicle": {
+          "type": "string",
+          "enum": [
+           "Car",
+           "Two-wheeler",
+           "Bike",
+           "Bus"
+          ],
+          "default": "Car"
+         },
+         "seed": {
+          "type": "integer",
+          "default": 1,
+          "description": "Which sampled traffic day to use"
+         },
+         "incidents": {
+          "type": "object",
+          "additionalProperties": {
+           "type": "string",
+           "enum": [
+            "closed",
+            "jam",
+            "Low",
+            "Medium",
+            "High"
+           ]
+          },
+          "description": "{segment id: kind} for this request only"
+         },
+         "shared_reports": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include drivers' live reports"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v2/departure": {
+   "post": {
+    "tags": [
+     "Routing"
+    ],
+    "summary": "Expected trip time for each departure hour; best hour near the one asked",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     },
+     "400": {
+      "description": "Invalid input: the error says which field",
+      "content": {
+       "application/json": {}
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "origin",
+         "destination"
+        ],
+        "properties": {
+         "origin": {
+          "type": "object",
+          "required": [
+           "lat",
+           "lon"
+          ],
+          "properties": {
+           "lat": {
+            "type": "number"
+           },
+           "lon": {
+            "type": "number"
+           }
+          }
+         },
+         "destination": {
+          "type": "object",
+          "required": [
+           "lat",
+           "lon"
+          ],
+          "properties": {
+           "lat": {
+            "type": "number"
+           },
+           "lon": {
+            "type": "number"
+           }
+          }
+         },
+         "hour": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23,
+          "default": 9
+         },
+         "minute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 59,
+          "default": 0
+         },
+         "day": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6,
+          "default": 2,
+          "description": "0 = Monday"
+         },
+         "weather": {
+          "type": "string",
+          "enum": [
+           "Clear",
+           "Rain",
+           "Fog",
+           "Storm"
+          ],
+          "default": "Clear"
+         },
+         "vehicle": {
+          "type": "string",
+          "enum": [
+           "Car",
+           "Two-wheeler",
+           "Bike",
+           "Bus"
+          ],
+          "default": "Car"
+         },
+         "seed": {
+          "type": "integer",
+          "default": 1,
+          "description": "Which sampled traffic day to use"
+         },
+         "incidents": {
+          "type": "object",
+          "additionalProperties": {
+           "type": "string",
+           "enum": [
+            "closed",
+            "jam",
+            "Low",
+            "Medium",
+            "High"
+           ]
+          },
+          "description": "{segment id: kind} for this request only"
+         },
+         "shared_reports": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include drivers' live reports"
+         },
+         "before": {
+          "type": "integer",
+          "maximum": 6
+         },
+         "after": {
+          "type": "integer",
+          "maximum": 8
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v2/explain": {
+   "post": {
+    "tags": [
+     "Routing"
+    ],
+    "summary": "Dijkstra, A* and SciPy on the same trip: costs, nodes visited and timings",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     },
+     "400": {
+      "description": "Invalid input: the error says which field",
+      "content": {
+       "application/json": {}
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "origin",
+         "destination"
+        ],
+        "properties": {
+         "origin": {
+          "type": "object",
+          "required": [
+           "lat",
+           "lon"
+          ],
+          "properties": {
+           "lat": {
+            "type": "number"
+           },
+           "lon": {
+            "type": "number"
+           }
+          }
+         },
+         "destination": {
+          "type": "object",
+          "required": [
+           "lat",
+           "lon"
+          ],
+          "properties": {
+           "lat": {
+            "type": "number"
+           },
+           "lon": {
+            "type": "number"
+           }
+          }
+         },
+         "hour": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23,
+          "default": 9
+         },
+         "minute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 59,
+          "default": 0
+         },
+         "day": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6,
+          "default": 2,
+          "description": "0 = Monday"
+         },
+         "weather": {
+          "type": "string",
+          "enum": [
+           "Clear",
+           "Rain",
+           "Fog",
+           "Storm"
+          ],
+          "default": "Clear"
+         },
+         "vehicle": {
+          "type": "string",
+          "enum": [
+           "Car",
+           "Two-wheeler",
+           "Bike",
+           "Bus"
+          ],
+          "default": "Car"
+         },
+         "seed": {
+          "type": "integer",
+          "default": 1,
+          "description": "Which sampled traffic day to use"
+         },
+         "incidents": {
+          "type": "object",
+          "additionalProperties": {
+           "type": "string",
+           "enum": [
+            "closed",
+            "jam",
+            "Low",
+            "Medium",
+            "High"
+           ]
+          },
+          "description": "{segment id: kind} for this request only"
+         },
+         "shared_reports": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include drivers' live reports"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v2/external/providers": {
+   "get": {
+    "tags": [
+     "Model"
+    ],
+    "summary": "Which outside map services are available (OSRM, TomTom when a key is set)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/v2/external": {
+   "post": {
+    "tags": [
+     "Routing"
+    ],
+    "summary": "Compare ReRouter's route with OSRM or TomTom",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     },
+     "400": {
+      "description": "Invalid input: the error says which field",
+      "content": {
+       "application/json": {}
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "origin",
+         "destination"
+        ],
+        "properties": {
+         "origin": {
+          "type": "object",
+          "required": [
+           "lat",
+           "lon"
+          ],
+          "properties": {
+           "lat": {
+            "type": "number"
+           },
+           "lon": {
+            "type": "number"
+           }
+          }
+         },
+         "destination": {
+          "type": "object",
+          "required": [
+           "lat",
+           "lon"
+          ],
+          "properties": {
+           "lat": {
+            "type": "number"
+           },
+           "lon": {
+            "type": "number"
+           }
+          }
+         },
+         "hour": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23,
+          "default": 9
+         },
+         "minute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 59,
+          "default": 0
+         },
+         "day": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6,
+          "default": 2,
+          "description": "0 = Monday"
+         },
+         "weather": {
+          "type": "string",
+          "enum": [
+           "Clear",
+           "Rain",
+           "Fog",
+           "Storm"
+          ],
+          "default": "Clear"
+         },
+         "vehicle": {
+          "type": "string",
+          "enum": [
+           "Car",
+           "Two-wheeler",
+           "Bike",
+           "Bus"
+          ],
+          "default": "Car"
+         },
+         "seed": {
+          "type": "integer",
+          "default": 1,
+          "description": "Which sampled traffic day to use"
+         },
+         "incidents": {
+          "type": "object",
+          "additionalProperties": {
+           "type": "string",
+           "enum": [
+            "closed",
+            "jam",
+            "Low",
+            "Medium",
+            "High"
+           ]
+          },
+          "description": "{segment id: kind} for this request only"
+         },
+         "shared_reports": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include drivers' live reports"
+         },
+         "provider": {
+          "type": "string",
+          "enum": [
+           "auto",
+           "osrm",
+           "tomtom"
+          ]
+         },
+         "now": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v2/network/main": {
+   "get": {
+    "tags": [
+     "Map"
+    ],
+    "summary": "Main-road geometry for drawing traffic",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/v2/network/basemap": {
+   "get": {
+    "tags": [
+     "Map"
+    ],
+    "summary": "Every road as simplified lines, for an offline basemap",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/v2/network/traffic": {
+   "post": {
+    "tags": [
+     "Map"
+    ],
+    "summary": "Traffic level of every main road for the given conditions",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "origin",
+         "destination"
+        ],
+        "properties": {
+         "origin": {
+          "type": "object",
+          "required": [
+           "lat",
+           "lon"
+          ],
+          "properties": {
+           "lat": {
+            "type": "number"
+           },
+           "lon": {
+            "type": "number"
+           }
+          }
+         },
+         "destination": {
+          "type": "object",
+          "required": [
+           "lat",
+           "lon"
+          ],
+          "properties": {
+           "lat": {
+            "type": "number"
+           },
+           "lon": {
+            "type": "number"
+           }
+          }
+         },
+         "hour": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23,
+          "default": 9
+         },
+         "minute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 59,
+          "default": 0
+         },
+         "day": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6,
+          "default": 2,
+          "description": "0 = Monday"
+         },
+         "weather": {
+          "type": "string",
+          "enum": [
+           "Clear",
+           "Rain",
+           "Fog",
+           "Storm"
+          ],
+          "default": "Clear"
+         },
+         "vehicle": {
+          "type": "string",
+          "enum": [
+           "Car",
+           "Two-wheeler",
+           "Bike",
+           "Bus"
+          ],
+          "default": "Car"
+         },
+         "seed": {
+          "type": "integer",
+          "default": 1,
+          "description": "Which sampled traffic day to use"
+         },
+         "incidents": {
+          "type": "object",
+          "additionalProperties": {
+           "type": "string",
+           "enum": [
+            "closed",
+            "jam",
+            "Low",
+            "Medium",
+            "High"
+           ]
+          },
+          "description": "{segment id: kind} for this request only"
+         },
+         "shared_reports": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include drivers' live reports"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v2/segment/{seg}": {
+   "post": {
+    "tags": [
+     "Map"
+    ],
+    "summary": "Details of one road segment under the given conditions",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "origin",
+         "destination"
+        ],
+        "properties": {
+         "origin": {
+          "type": "object",
+          "required": [
+           "lat",
+           "lon"
+          ],
+          "properties": {
+           "lat": {
+            "type": "number"
+           },
+           "lon": {
+            "type": "number"
+           }
+          }
+         },
+         "destination": {
+          "type": "object",
+          "required": [
+           "lat",
+           "lon"
+          ],
+          "properties": {
+           "lat": {
+            "type": "number"
+           },
+           "lon": {
+            "type": "number"
+           }
+          }
+         },
+         "hour": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23,
+          "default": 9
+         },
+         "minute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 59,
+          "default": 0
+         },
+         "day": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6,
+          "default": 2,
+          "description": "0 = Monday"
+         },
+         "weather": {
+          "type": "string",
+          "enum": [
+           "Clear",
+           "Rain",
+           "Fog",
+           "Storm"
+          ],
+          "default": "Clear"
+         },
+         "vehicle": {
+          "type": "string",
+          "enum": [
+           "Car",
+           "Two-wheeler",
+           "Bike",
+           "Bus"
+          ],
+          "default": "Car"
+         },
+         "seed": {
+          "type": "integer",
+          "default": 1,
+          "description": "Which sampled traffic day to use"
+         },
+         "incidents": {
+          "type": "object",
+          "additionalProperties": {
+           "type": "string",
+           "enum": [
+            "closed",
+            "jam",
+            "Low",
+            "Medium",
+            "High"
+           ]
+          },
+          "description": "{segment id: kind} for this request only"
+         },
+         "shared_reports": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include drivers' live reports"
+         }
+        }
+       }
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "seg",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ]
+   }
+  },
+  "/api/v2/reports": {
+   "get": {
+    "tags": [
+     "Community"
+    ],
+    "summary": "Live road reports from drivers (they expire on their own)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "Community"
+    ],
+    "summary": "Report a jam or closure on a road segment",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     },
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {}
+      }
+     },
+     "400": {
+      "description": "Invalid input: the error says which field",
+      "content": {
+       "application/json": {}
+      }
+     },
+     "429": {
+      "description": "Too many reports from this device",
+      "content": {
+       "application/json": {}
+      }
+     }
+    },
+    "description": "A second report of the same problem counts as a confirmation and keeps it live longer. Limited to 30 reports per device per hour.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "seg",
+         "kind"
+        ],
+        "properties": {
+         "seg": {
+          "type": "integer"
+         },
+         "kind": {
+          "type": "string",
+          "enum": [
+           "jam",
+           "closed"
+          ]
+         },
+         "client": {
+          "type": "string",
+          "description": "Anonymous device id"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v2/reports/{rid}/clear": {
+   "post": {
+    "tags": [
+     "Community"
+    ],
+    "summary": "Mark a report as cleared (road is fine again)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     },
+     "404": {
+      "description": "No live report with that id",
+      "content": {
+       "application/json": {}
+      }
+     }
+    },
+    "parameters": [
+     {
+      "name": "rid",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ]
+   }
+  },
+  "/api/v2/trips": {
+   "post": {
+    "tags": [
+     "Model"
+    ],
+    "summary": "Log a finished trip: predicted vs actual minutes (feeds retraining)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     },
+     "201": {
+      "description": "Logged",
+      "content": {
+       "application/json": {}
+      }
+     },
+     "400": {
+      "description": "Invalid input: the error says which field",
+      "content": {
+       "application/json": {}
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "origin",
+         "destination",
+         "predicted_min",
+         "actual_min"
+        ],
+        "properties": {
+         "origin": {
+          "type": "object",
+          "required": [
+           "lat",
+           "lon"
+          ],
+          "properties": {
+           "lat": {
+            "type": "number"
+           },
+           "lon": {
+            "type": "number"
+           }
+          }
+         },
+         "destination": {
+          "type": "object",
+          "required": [
+           "lat",
+           "lon"
+          ],
+          "properties": {
+           "lat": {
+            "type": "number"
+           },
+           "lon": {
+            "type": "number"
+           }
+          }
+         },
+         "hour": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23,
+          "default": 9
+         },
+         "minute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 59,
+          "default": 0
+         },
+         "day": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6,
+          "default": 2,
+          "description": "0 = Monday"
+         },
+         "weather": {
+          "type": "string",
+          "enum": [
+           "Clear",
+           "Rain",
+           "Fog",
+           "Storm"
+          ],
+          "default": "Clear"
+         },
+         "vehicle": {
+          "type": "string",
+          "enum": [
+           "Car",
+           "Two-wheeler",
+           "Bike",
+           "Bus"
+          ],
+          "default": "Car"
+         },
+         "seed": {
+          "type": "integer",
+          "default": 1,
+          "description": "Which sampled traffic day to use"
+         },
+         "incidents": {
+          "type": "object",
+          "additionalProperties": {
+           "type": "string",
+           "enum": [
+            "closed",
+            "jam",
+            "Low",
+            "Medium",
+            "High"
+           ]
+          },
+          "description": "{segment id: kind} for this request only"
+         },
+         "shared_reports": {
+          "type": "boolean",
+          "default": true,
+          "description": "Include drivers' live reports"
+         },
+         "predicted_min": {
+          "type": "number"
+         },
+         "actual_min": {
+          "type": "number"
+         },
+         "km": {
+          "type": "number"
+         },
+         "source": {
+          "type": "string",
+          "enum": [
+           "gps",
+           "simulated",
+           "manual"
+          ]
+         },
+         "segs": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v2/model": {
+   "get": {
+    "tags": [
+     "Model"
+    ],
+    "summary": "CE-2 model metrics, current calibration version and trips logged",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/v2/ops": {
+   "get": {
+    "tags": [
+     "Operations"
+    ],
+    "summary": "Everything the ops page shows, as JSON",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     }
+    }
+   }
+  },
+  "/healthz": {
+   "get": {
+    "tags": [
+     "Operations"
+    ],
+    "summary": "Health check for Docker and hosting",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     },
+     "503": {
+      "description": "Models not loaded",
+      "content": {
+       "application/json": {}
+      }
+     }
+    }
+   }
+  },
+  "/metrics": {
+   "get": {
+    "tags": [
+     "Operations"
+    ],
+    "summary": "Prometheus metrics",
+    "responses": {
+     "200": {
+      "description": "Prometheus text format",
+      "content": {
+       "text/plain": {}
+      }
+     }
+    }
+   }
+  }
+ }
+}
