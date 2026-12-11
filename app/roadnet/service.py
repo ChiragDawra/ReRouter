@@ -467,19 +467,20 @@ class Planner:
         else:
             lines.append(f"{label} says {t['minutes']:.0f} min for {t['km']:.1f} km, assuming empty roads.")
         if not m["fair"]:
-            lines.append(f"Its route could not be matched closely enough to our map for a like-for-like time.")
+            lines.append("Its route could not be matched closely enough to our map for a like-for-like time.")
         elif m["uses_closed"]:
-            lines.append(f"Its route uses a road you closed, so ReRouter goes around it.")
+            lines.append("Its route uses a road you closed, so ReRouter goes around it.")
         elif r["minutes"] is not None:
-            diff = m["minutes"] - r["minutes"]
-            if diff >= 0.5:
-                lines.append(f"Under the same simulated traffic, its route takes {m['minutes']:.0f} min: "
-                             f"{diff:.0f} min slower than ReRouter's pick.")
-            elif diff <= -0.5:
-                lines.append(f"Under the same simulated traffic, its route takes {m['minutes']:.0f} min: "
-                             f"{-diff:.0f} min quicker than ReRouter's pick.")
+            theirs_min, ours_min = round(m["minutes"]), round(r["minutes"])
+            diff = theirs_min - ours_min
+            if diff >= 1:
+                lines.append(f"Under the same simulated traffic, its route takes {theirs_min} min: "
+                             f"{diff} min slower than ReRouter's pick.")
+            elif diff <= -1:
+                lines.append(f"Under the same simulated traffic, its route takes {theirs_min} min: "
+                             f"{-diff} min quicker than ReRouter's pick.")
             else:
-                lines.append(f"Under the same simulated traffic, its route takes about as long as ReRouter's pick.")
+                lines.append("Under the same simulated traffic, its route takes about as long as ReRouter's pick.")
         if m["fair"]:
             lines.append(f"Both use the same roads for {c['same_roads_share'] * 100:.0f}% of ReRouter's route.")
         return lines
