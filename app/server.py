@@ -15,10 +15,12 @@ from flask import Flask, abort, jsonify, request, send_from_directory
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine import FIG_DIR, TRAFFIC_LEVELS, VEHICLES, WEATHERS, get_engine  # noqa: E402
+from api_v2 import bp as api_v2  # noqa: E402
 
 STATIC = Path(__file__).resolve().parent / "static"
 app = Flask(__name__, static_folder=str(STATIC), static_url_path="/static")
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0  # always serve fresh UI files
+app.register_blueprint(api_v2)
 
 
 class BadRequest(ValueError):
@@ -131,6 +133,15 @@ def departure():
 
 if __name__ == "__main__":
     get_engine()  # load models + data once before the first request
+    try:
+        from roadnet.service import get_planner
+        pl = get_planner()
+        net = pl.g.summary()
+        print(f"Road network: {pl.region.get('name')} - {net['junctions']:,} junctions, "
+              f"{net['road_km']:,} km of road, {net['places']:,} places")
+    except Exception as err:  # the zone-graph tabs still work without the real network
+        print(f"Real road network not loaded: {err}")
     port = int(os.environ.get("PORT", 8050))
+    host = os.environ.get("HOST", "127.0.0.1")
     print(f"ReRouter UI running at http://127.0.0.1:{port}")
-    app.run(host="127.0.0.1", port=port, debug=False)
+    app.run(host=host, port=port, debug=False, threaded=True)
