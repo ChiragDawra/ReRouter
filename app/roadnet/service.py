@@ -284,7 +284,8 @@ class Planner:
         for r in routes[1:]:
             if r["id"] == "alternative":
                 diff = r["minutes"] - fastest["minutes"]
-                r["context"] = f"{diff:.0f} min slower" + (f" via {r['via']}" if r["via"] else "")
+                lead = f"{diff:.0f} min slower" if diff >= 0.5 else "About as fast"
+                r["context"] = lead + (f" via {r['via']}" if r["via"] else ", on different roads")
 
     # ------------------------------------------------------------ departure planner
     def departure(self, p: dict):
