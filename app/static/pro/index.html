@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <title>ReRouter · Smarter routes for the Tricity</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%2314181f'/%3E%3Cpath d='M9 23V14a5 5 0 0 1 5-5h9' stroke='%23fff' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3Cpath d='M19 5l4 4-4 4' stroke='%2322c55e' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/vendor/leaflet.css">
+  <link rel="stylesheet" href="/static/pro/app.css?v=1">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 16V12l2-5h10l2 5v4"/><path d="M3 16h18v3H3z"/><circle cx="7.5" cy="19" r="1.5"/><circle cx="16.5" cy="19" r="1.5"/><path d="M5 12h14"/></symbol>
+    <symbol id="i-bike" viewBox="0 0 24 24"><circle cx="5.5" cy="17" r="3"/><circle cx="18.5" cy="17" r="3"/><path d="M5.5 17l4-7h5l4 7M9.5 10L8 7H6M14.5 10l1.5-3h2"/></symbol>
+    <symbol id="i-bus" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 18v2M16 18v2"/><circle cx="8" cy="14.5" r=".6"/><circle cx="16" cy="14.5" r=".6"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M8 4v15M8 19l-3-3M8 19l3-3M16 20V5M16 5l-3 3M16 5l3 3"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+    <symbol id="i-rain" viewBox="0 0 24 24"><path d="M7 15a4 4 0 0 1 .5-8A5.5 5.5 0 0 1 18 8.5a3.3 3.3 0 0 1 0 6.5z"/><path d="M8 18l-1 2.5M12 18l-1 2.5M16 18l-1 2.5"/></symbol>
+    <symbol id="i-fog" viewBox="0 0 24 24"><path d="M7 12a4 4 0 0 1 .5-8A5.5 5.5 0 0 1 18 5.5a3.3 3.3 0 0 1 0 6.5z"/><path d="M4 15.5h16M6 19h12"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></symbol>
+    <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+    <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1.1"/><circle cx="15" cy="15" r="1.1"/><circle cx="12" cy="12" r="1.1"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.01"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.01"/></symbol>
+    <symbol id="i-block" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M7 12h10"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M10 14l10-10M14 4h6v6M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
+    <symbol id="i-t-straight" viewBox="0 0 24 24"><path d="M12 20V5M12 5l-4 4M12 5l4 4"/></symbol>
+    <symbol id="i-t-left" viewBox="0 0 24 24"><path d="M16 20v-7a3 3 0 0 0-3-3H6M6 10l4-4M6 10l4 4"/></symbol>
+    <symbol id="i-t-right" viewBox="0 0 24 24"><path d="M8 20v-7a3 3 0 0 1 3-3h7M18 10l-4-4M18 10l-4 4"/></symbol>
+    <symbol id="i-t-slight-left" viewBox="0 0 24 24"><path d="M15 20v-6L8 7M8 7v5M8 7h5"/></symbol>
+    <symbol id="i-t-slight-right" viewBox="0 0 24 24"><path d="M9 20v-6l7-7M16 7v5M16 7h-5"/></symbol>
+    <symbol id="i-t-uturn" viewBox="0 0 24 24"><path d="M8 20V10a4 4 0 0 1 8 0v4M16 14l-3-3M16 14l3-3"/></symbol>
+    <symbol id="i-t-depart" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="8.5"/></symbol>
+    <symbol id="i-t-arrive" viewBox="0 0 24 24"><path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></symbol>
+  </defs>
+</svg>
+
+<div id="map" aria-label="Map"></div>
+
+<aside class="panel" id="panel" aria-label="Trip planner">
+  <button class="sheet-handle" id="sheet-handle" aria-label="Expand or collapse the planner"><span></span></button>
+  <header class="panel-head">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#14181f"/><path d="M9 23V14a5 5 0 0 1 5-5h9" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M19 5l4 4-4 4" stroke="#22c55e" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div>
+        <div class="brand-name">ReRouter</div>
+        <div class="brand-sub" id="region-name">Loading road network…</div>
+      </div>
+    </div>
+    <button class="chip weather-chip" id="weather-btn" aria-haspopup="true" aria-expanded="false">
+      <svg class="ic"><use href="#i-sun"/></svg><span id="weather-label">Weather</span><svg class="ic sm"><use href="#i-chev"/></svg>
+    </button>
+    <div class="popover" id="weather-pop" hidden>
+      <div class="pop-title">Weather for the trip</div>
+      <div class="pop-live" id="weather-live"></div>
+      <div class="seg wide" id="weather-seg" role="radiogroup" aria-label="Weather">
+        <button data-w="Clear" role="radio"><svg class="ic"><use href="#i-sun"/></svg>Clear</button>
+        <button data-w="Rain" role="radio"><svg class="ic"><use href="#i-rain"/></svg>Rain</button>
+        <button data-w="Fog" role="radio"><svg class="ic"><use href="#i-fog"/></svg>Fog</button>
+      </div>
+      <button class="link-btn" id="weather-use-live" hidden>Use live weather</button>
+    </div>
+  </header>
+
+  <section class="trip" aria-label="Where to">
+    <div class="od-line" aria-hidden="true"></div>
+    <div class="od-row">
+      <span class="od-dot from" aria-hidden="true"></span>
+      <div class="input-wrap">
+        <input id="from" class="place-input" placeholder="Start: a place, area or road" autocomplete="off" spellcheck="false" aria-label="Start">
+        <button class="clear-btn" data-clear="from" aria-label="Clear start" hidden><svg class="ic sm"><use href="#i-x"/></svg></button>
+      </div>
+    </div>
+    <div class="od-row">
+      <span class="od-dot to" aria-hidden="true"><svg class="ic sm"><use href="#i-pin"/></svg></span>
+      <div class="input-wrap">
+        <input id="to" class="place-input" placeholder="Destination" autocomplete="off" spellcheck="false" aria-label="Destination">
+        <button class="clear-btn" data-clear="to" aria-label="Clear destination" hidden><svg class="ic sm"><use href="#i-x"/></svg></button>
+      </div>
+    </div>
+    <button class="icon-btn swap" id="swap" title="Swap start and destination" aria-label="Swap start and destination"><svg class="ic"><use href="#i-swap"/></svg></button>
+    <div class="suggest" id="suggest" role="listbox" hidden></div>
+  </section>
+
+  <div class="quick" id="quick" aria-label="Popular places"></div>
+
+  <section class="options">
+    <button class="chip" id="time-btn" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-clock"/></svg><span id="time-label">Leave now</span><svg class="ic sm"><use href="#i-chev"/></svg></button>
+    <div class="seg" id="vehicle-seg" role="radiogroup" aria-label="Vehicle">
+      <button data-v="Car" role="radio" title="Car" aria-label="Car"><svg class="ic"><use href="#i-car"/></svg></button>
+      <button data-v="Two-wheeler" role="radio" title="Two-wheeler" aria-label="Two-wheeler"><svg class="ic"><use href="#i-bike"/></svg></button>
+      <button data-v="Bus" role="radio" title="Bus" aria-label="Bus"><svg class="ic"><use href="#i-bus"/></svg></button>
+    </div>
+    <div class="popover time-pop" id="time-pop" hidden>
+      <div class="seg wide" id="time-mode">
+        <button data-m="now">Leave now</button>
+        <button data-m="at">Depart at</button>
+      </div>
+      <div class="time-fields" id="time-fields">
+        <label>Day<select id="t-day"></select></label>
+        <label>Time<input type="time" id="t-time" step="900" value="09:00"></label>
+      </div>
+      <div class="pop-note" id="t-note"></div>
+      <button class="btn primary block" id="t-done">Done</button>
+    </div>
+  </section>
+
+  <div class="panel-body" id="panel-body">
+    <div class="empty" id="empty">
+      <div class="empty-art" aria-hidden="true">
+        <svg viewBox="0 0 120 64"><path d="M10 54 C 30 54, 30 14, 60 14 S 92 44, 110 10" fill="none" stroke="#cfd5dd" stroke-width="5" stroke-linecap="round" stroke-dasharray="1 10"/><circle cx="10" cy="54" r="7" fill="#fff" stroke="#14181f" stroke-width="3"/><path d="M110 22s-7-6.6-7-11.4a7 7 0 0 1 14 0c0 4.8-7 11.4-7 11.4z" fill="#14181f"/></svg>
+      </div>
+      <h2>Where are you headed?</h2>
+      <p>Search a place, tap a popular spot, or click two points on the map. ReRouter compares the shortest road with the one that is actually fastest right now.</p>
+    </div>
+
+    <div id="results" hidden>
+      <div class="banner" id="banner"></div>
+      <div class="routes" id="routes" role="list"></div>
+
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="steps" role="tab" aria-selected="true">Steps</button>
+        <button class="tab" data-tab="leave" role="tab" aria-selected="false">When to leave</button>
+        <button class="tab" data-tab="why" role="tab" aria-selected="false">Why this route</button>
+      </nav>
+      <div class="tab-panel" id="tab-steps"></div>
+      <div class="tab-panel" id="tab-leave" hidden>
+        <div class="leave-head" id="leave-head"></div>
+        <div class="chart-wrap"><canvas id="leave-chart" height="170"></canvas></div>
+        <p class="note">Expected trip time for each departure hour, averaged over how likely Low, Medium and High traffic are at that hour in the training data.</p>
+      </div>
+      <div class="tab-panel" id="tab-why" hidden></div>
+    </div>
+    <div class="error" id="error" hidden></div>
+  </div>
+
+  <footer class="panel-foot">
+    <span id="attribution">Road data © OpenStreetMap contributors</span>
+    <button class="link-btn" id="about-btn">How this works</button>
+  </footer>
+</aside>
+
+<div class="map-tools" aria-label="Map tools">
+  <button class="tool" id="tool-traffic" aria-pressed="true" title="Traffic on main roads"><svg class="ic"><use href="#i-layers"/></svg><span>Traffic</span></button>
+  <button class="tool" id="tool-locate" title="Use my location"><svg class="ic"><use href="#i-locate"/></svg></button>
+  <button class="tool" id="tool-share" title="Copy a link to this trip"><svg class="ic"><use href="#i-share"/></svg></button>
+</div>
+
+<div class="scenario" id="scenario" aria-live="polite">
+  <div class="legend">
+    <span><i class="sw low"></i>Free flow</span><span><i class="sw med"></i>Busy</span><span><i class="sw high"></i>Heavy</span><span><i class="sw jam"></i>Jam</span>
+  </div>
+  <div class="scenario-main">
+    <span class="sim-tag" title="Traffic levels are simulated from patterns learned in the dataset">Simulated traffic</span>
+    <span id="scenario-text"></span>
+    <button class="link-btn" id="reroll"><svg class="ic sm"><use href="#i-dice"/></svg>Another day</button>
+    <button class="link-btn danger" id="clear-incidents" hidden></button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<dialog class="modal" id="about">
+  <form method="dialog" class="modal-inner">
+    <button class="icon-btn close" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+    <h2>How ReRouter works</h2>
+    <div class="about-grid">
+      <div><span class="tag real">Real</span><p>Roads, junctions, one-way rules, road names, speed limits and places come from OpenStreetMap. Weather is live from Open-Meteo when the internet is on.</p></div>
+      <div><span class="tag learned">Learned</span><p>Our CE-2 polynomial regression predicts how much each traffic level and weather slows a road. The logistic regression gives the congestion risk. Both were trained on 50,000 trips.</p></div>
+      <div><span class="tag sim">Simulated</span><p>Today's traffic on each road is drawn from P(traffic | hour) learned from the same data, since live traffic feeds need paid keys. "Another day" draws a new day.</p></div>
+    </div>
+    <h3>From a road to a route</h3>
+    <ol class="about-steps">
+      <li><b>Free-flow speed</b> of each road: its speed limit, or a typical speed for its class.</li>
+      <li><b>× ML factor</b> = predicted speed for (traffic, weather) ÷ predicted speed for (Low, Clear).</li>
+      <li><b>Travel time</b> = length ÷ speed, for every one of the road segments.</li>
+      <li><b>Dijkstra</b> (and A*, which gives the same answer while exploring less) finds the quickest chain of roads.</li>
+    </ol>
+    <p class="note" id="about-stats"></p>
+  </form>
+</dialog>
+
+<div class="setup" id="setup" hidden>
+  <div class="setup-card">
+    <h2>One step left: download the roads</h2>
+    <p>ReRouter needs the real road network once. With internet on, run this in the project folder, then reload the page:</p>
+    <pre><code>python scripts/fetch_network.py</code></pre>
+    <p class="note" id="setup-detail"></p>
+  </div>
+</div>
+
+<script src="/static/vendor/leaflet.js"></script>
+<script src="/static/vendor/chart.umd.min.js"></script>
+<script src="/static/pro/app.js?v=1"></script>
+</body>
+</html>
