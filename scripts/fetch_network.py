@@ -20,7 +20,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "app"))
 
-from roadnet.osm import build_network, overpass_query, pois_query, roads_query, save_network  # noqa: E402
+from roadnet.osm import (OverpassError, build_network, download_tiled, pois_query, roads_query,  # noqa: E402
+                         save_network)
 from roadnet.regions import DEFAULT_REGION, REGIONS  # noqa: E402
 
 
@@ -31,6 +32,10 @@ def main():
     ap.add_argument("--name", help="display name for a custom --bbox")
     ap.add_argument("--key", help="file name for a custom --bbox")
     ap.add_argument("--from-raw", action="store_true", help="rebuild from data/osm/ without downloading")
+    ap.add_argument("--tile", type=float, default=0.12,
+                    help="download in tiles of this many degrees (smaller = more, lighter requests; default 0.12)")
+    ap.add_argument("--roads-json", help="use an Overpass JSON file you exported yourself (e.g. from overpass-turbo)")
+    ap.add_argument("--places-json", help="same, for named places (optional)")
     args = ap.parse_args()
 
     if args.bbox:
@@ -46,23 +51,35 @@ def main():
     raw_dir.mkdir(parents=True, exist_ok=True)
     roads_file, pois_file = raw_dir / f"{key}_roads.json.gz", raw_dir / f"{key}_places.json.gz"
 
+    def load(path):
+        opener = gzip.open if str(path).endswith(".gz") else open
+        with opener(path, "rt", encoding="utf-8") as f:
+            return json.load(f)
+
     if args.from_raw:
-        with gzip.open(roads_file, "rt") as f:
-            roads = json.load(f)
-        with gzip.open(pois_file, "rt") as f:
-            pois = json.load(f)
+        roads, pois = load(roads_file), load(pois_file)
+    elif args.roads_json:
+        roads = load(args.roads_json)
+        pois = load(args.places_json) if args.places_json else {"elements": []}
     else:
-        print(f"Downloading roads for {region['name']} {region['bbox']} from OpenStreetMap (1-3 min)...")
+        tiles = raw_dir / "tiles"
+        print(f"Downloading roads for {region['name']} {region['bbox']} from OpenStreetMap, tile by tile.")
+        print("  Finished tiles are saved, so if it stops you can run the same command again to resume.")
         t = time.time()
-        roads = overpass_query(roads_query(region["bbox"]))
-        print(f"  {len(roads.get('elements', [])):,} road ways in {time.time() - t:.0f}s")
-        with gzip.open(roads_file, "wt") as f:
-            json.dump(roads, f)
-        print("Downloading named places...")
-        pois = overpass_query(pois_query(region["bbox"]))
-        print(f"  {len(pois.get('elements', [])):,} places")
-        with gzip.open(pois_file, "wt") as f:
-            json.dump(pois, f)
+        try:
+            roads = download_tiled(roads_query, region["bbox"], tiles, f"{key}_roads", args.tile)
+            print(f"  {len(roads['elements']):,} road ways in {time.time() - t:.0f}s")
+            print("Downloading named places...")
+            pois = download_tiled(pois_query, region["bbox"], tiles, f"{key}_places", args.tile * 2)
+            print(f"  {len(pois['elements']):,} places")
+        except OverpassError as err:
+            print(f"\n{err}\n")
+            print("What to try: run the same command again in a few minutes (finished tiles are kept),")
+            print("or use smaller tiles with --tile 0.06, or check that your network allows overpass-api.de.")
+            sys.exit(1)
+        for path, data in ((roads_file, roads), (pois_file, pois)):
+            with gzip.open(path, "wt") as f:
+                json.dump(data, f)
 
     print("Building the routable graph...")
     net = build_network(roads, pois, region)
