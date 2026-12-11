@@ -84,6 +84,19 @@ def index():
     return send_from_directory(STATIC / "simple", "index.html")
 
 
+@app.get("/sw.js")
+def service_worker():
+    """Served from the root so it can look after the whole app (install as an app, open offline)."""
+    resp = send_from_directory(STATIC, "sw.js", mimetype="text/javascript")
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    return send_from_directory(STATIC, "manifest.webmanifest", mimetype="application/manifest+json")
+
+
 @app.get("/dashboard")
 def dashboard():
     """The original CE-2 model dashboard (EDA, model results, zone graph)."""

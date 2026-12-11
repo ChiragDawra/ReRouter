@@ -7,7 +7,9 @@
   const LEVEL_COLOR = { Low: "#16a34a", Medium: "#f59e0b", High: "#dc2626" };
   const mins = (m) => `${Math.max(1, Math.round(m))} min`;
 
-  const state = { from: null, to: null, hits: { from: [], to: [] }, info: null };
+  const state = { from: null, to: null, hits: { from: [], to: [] }, info: null, plan: null, reports: [], version: -1 };
+  const CLIENT = localStorage.getItem("rr.client") || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  try { localStorage.setItem("rr.client", CLIENT); } catch (_) { /* private mode */ }
 
   async function api(path, body) {
     const res = await fetch(`/api/v2/${path}`, body === undefined ? {} : {
@@ -137,7 +139,9 @@
     try {
       const plan = await api("plan", body);
       if (plan.error) { message(plan.error); return; }
+      state.plan = plan;
       draw(plan, hour, minute);
+      remember();
       api("departure", { ...body, before: 1, after: 3 }).then((d) => {
         const best = d.best;
         $("#leave").textContent = best && best.hour !== hour && d.desired.minutes - best.minutes >= 1
@@ -194,7 +198,76 @@
       </div>`).join("");
     $("#steps").innerHTML = fastest.steps.map((s) =>
       `<li>${esc(s.text)}${s.m ? `<span>${s.m < 1000 ? `${Math.round(s.m / 10) * 10} m` : `${(s.m / 1000).toFixed(1)} km`}</span>` : ""}</li>`).join("");
+    fillReportRoads(plan);
     $("#results").hidden = false;
+  }
+
+  // recent trips, kept on this device
+  function recentTrips() { try { return JSON.parse(localStorage.getItem("rr.recent")) || []; } catch (_) { return []; } }
+  function remember() {
+    const t = { from: state.from, to: state.to };
+    const same = (a, b) => Math.abs(a.lat - b.lat) < 2e-4 && Math.abs(a.lon - b.lon) < 2e-4;
+    const list = [t, ...recentTrips().filter((x) => !(same(x.from, t.from) && same(x.to, t.to)))].slice(0, 5);
+    try { localStorage.setItem("rr.recent", JSON.stringify(list)); } catch (_) { /* private mode */ }
+    showRecent();
+  }
+  function showRecent() {
+    const list = recentTrips();
+    $("#recent").hidden = !list.length;
+    $("#recent-list").innerHTML = list.map((t, i) => `<li><button type="button" data-i="${i}">${esc(t.from.name)} → ${esc(t.to.name)}</button></li>`).join("");
+    document.querySelectorAll("#recent-list button").forEach((b) => b.addEventListener("click", () => {
+      const t = recentTrips()[+b.dataset.i];
+      state.from = t.from; state.to = t.to;
+      $("#from").value = t.from.name; $("#to").value = t.to.name;
+      setPin("from"); setPin("to");
+      findRoute();
+    }));
+  }
+  showRecent();
+
+  // road reports shared by every user
+  const reportLayer = L.layerGroup().addTo(map);
+  async function loadReports() {
+    let d;
+    try { d = await api("reports"); } catch (_) { return; }
+    const changed = d.version !== state.version;
+    state.version = d.version;
+    state.reports = d.reports;
+    reportLayer.clearLayers();
+    for (const r of d.reports) {
+      if (r.lat == null) continue;
+      L.circleMarker([r.lat, r.lon], { radius: 7, weight: 2, color: "#fff", fillOpacity: 1, fillColor: r.kind === "closed" ? "#374151" : "#991b1b" })
+        .bindTooltip(`${esc(r.road || "Road")}: ${r.kind === "closed" ? "closed" : "heavy traffic"} (reported ${Math.round(r.age_min)} min ago${r.confirms ? `, confirmed ${r.confirms}×` : ""})`)
+        .addTo(reportLayer);
+    }
+    $("#reports-note").textContent = d.reports.length ? `${d.reports.length} live report${d.reports.length === 1 ? "" : "s"} from drivers. Routes avoid them.` : "";
+    return changed;
+  }
+  setInterval(() => { if (!document.hidden) loadReports(); }, 20000);
+  loadReports();
+
+  function fillReportRoads(plan) {
+    const seen = new Map();
+    for (const s of plan.routes[0].segments) if (s.name && !seen.has(s.name)) seen.set(s.name, s.seg);
+    $("#report-road").innerHTML = [...seen].map(([name, seg]) => `<option value="${seg}">${esc(name)}</option>`).join("")
+      || '<option value="">No named roads on this route</option>';
+    $("#report-msg").textContent = "";
+  }
+  async function report(kind) {
+    const seg = +$("#report-road").value;
+    if (!$("#report-road").value) return;
+    try {
+      const r = await api("reports", { seg, kind, client: CLIENT });
+      await loadReports();
+      await findRoute();
+      $("#report-msg").textContent = r.merged ? "Thanks, that confirms an existing report." : "Thanks. Reported to everyone, and the route above now avoids it.";
+    } catch (err) { $("#report-msg").textContent = err.message; }
+  }
+  $("#report-jam").addEventListener("click", () => report("jam"));
+  $("#report-closed").addEventListener("click", () => report("closed"));
+
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname))) {
+    navigator.serviceWorker.register("/sw.js").catch(() => { /* works without it */ });
   }
 
   // start

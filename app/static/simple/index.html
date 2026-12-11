@@ -4,8 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ReRouter · Route planner</title>
+  <meta name="theme-color" content="#111827">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
   <link rel="stylesheet" href="/static/vendor/leaflet.css">
-  <link rel="stylesheet" href="/static/simple/simple.css?v=1">
+  <link rel="stylesheet" href="/static/simple/simple.css?v=2">
 </head>
 <body>
 <header class="top">
@@ -39,10 +42,15 @@
       <button class="btn" id="reset">Clear</button>
     </div>
     <p class="msg" id="msg" hidden></p>
+    <div class="recent" id="recent" hidden>
+      <h3>Recent trips</h3>
+      <ul id="recent-list"></ul>
+    </div>
   </section>
 
   <section class="card map-card"><div id="map"></div>
-    <div class="legend"><span><i style="background:#2563eb"></i>Fastest</span><span><i style="background:#9ca3af"></i>Shortest</span><span><i style="background:#c2410c"></i>OSRM</span></div>
+    <div class="legend"><span><i style="background:#2563eb"></i>Fastest</span><span><i style="background:#9ca3af"></i>Shortest</span><span><i style="background:#c2410c"></i>OSRM</span><span><i class="dot"></i>Driver report</span></div>
+    <p class="hint map-note" id="reports-note"></p>
   </section>
 
   <section class="card results" id="results" hidden>
@@ -52,12 +60,22 @@
     <ol class="steps" id="steps"></ol>
     <p class="hint" id="leave"></p>
     <p class="hint"><button class="btn" id="ext-go" type="button">Check against OSRM</button> <span id="ext"></span></p>
+    <div class="report">
+      <h3>Report a problem on this route</h3>
+      <p class="hint">Other ReRouter users get routed around it. Reports clear on their own after a few hours.</p>
+      <div class="report-row">
+        <select id="report-road" aria-label="Road"></select>
+        <button class="btn" id="report-jam" type="button">Heavy traffic</button>
+        <button class="btn" id="report-closed" type="button">Road closed</button>
+      </div>
+      <p class="hint" id="report-msg"></p>
+    </div>
   </section>
 </main>
 
-<footer class="wrap foot"><span id="attr">Road data © OpenStreetMap contributors</span><span>Traffic is simulated from patterns learned in the dataset.</span></footer>
+<footer class="wrap foot"><span id="attr">Road data © OpenStreetMap contributors</span><span>Traffic is simulated from patterns learned in the dataset. <a href="/ops">Status</a> · <a href="/api/docs">API</a></span></footer>
 
 <script src="/static/vendor/leaflet.js"></script>
-<script src="/static/simple/simple.js?v=1"></script>
+<script src="/static/simple/simple.js?v=2"></script>
 </body>
 </html>

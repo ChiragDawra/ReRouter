@@ -34,3 +34,13 @@ h1 { font-size: 18px; margin: 0 0 12px; } h2 { font-size: 17px; margin: 0 0 12px
 .steps { margin: 0; padding-left: 20px; } .steps li { padding: 4px 0; border-bottom: 1px solid #f3f4f6; } .steps span { color: #6b7280; float: right; }
 .foot { display: flex; justify-content: space-between; gap: 10px; color: #6b7280; font-size: 12px; padding-bottom: 16px; flex-wrap: wrap; }
 @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } .map-card { min-height: 360px; } }
+.recent h3, .report h3 { font-size: 14px; margin: 14px 0 6px; }
+.recent ul { list-style: none; padding: 0; margin: 0; }
+.recent li button { background: none; border: 0; padding: 4px 0; color: #1d4ed8; cursor: pointer; text-align: left; font: inherit; }
+.recent li button:hover { text-decoration: underline; }
+.report { border-top: 1px solid #e5e7eb; margin-top: 12px; }
+.report-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.report-row select { flex: 1; min-width: 160px; padding: 6px; }
+.legend i.dot { width: 10px; height: 10px; border-radius: 50%; background: #991b1b; }
+.map-note { margin: 6px 0 0; }
+.foot a { color: inherit; }
