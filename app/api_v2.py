@@ -127,6 +127,21 @@ def explain():
     return jsonify(get_planner().explain(_trip(_body())))
 
 
+@bp.get("/external/providers")
+def external_providers():
+    from roadnet import external
+    return jsonify(external.available())
+
+
+@bp.post("/external")
+def external_route():
+    b = _body()
+    provider = b.get("provider", "auto")
+    if provider not in ("auto", "osrm", "tomtom"):
+        raise BadRequest("'provider' must be auto, osrm or tomtom")
+    return jsonify(get_planner().compare_external(_trip(b), provider, now=bool(b.get("now", True))))
+
+
 @bp.get("/network/main")
 def network_main():
     return jsonify(get_planner().main_geometry())
