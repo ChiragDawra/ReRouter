@@ -16,9 +16,25 @@ Both UI branches keep the original CE-2 dashboard at `/dashboard`.
 git checkout feature/real-road-network
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python scripts/fetch_network.py                        # downloads Tricity roads once (about a minute)
+python scripts/fetch_network.py                        # downloads Tricity roads once, tile by tile
 git add data/network/tricity.json.gz && git commit -m "Add Tricity road network" && git push
 ```
+
+If the download stops, run the same command again: finished tiles are kept in `data/osm/tiles/` and it resumes.
+Each failed try prints what the server answered. `--tile 0.06` makes smaller, lighter requests. As a last resort,
+export the roads yourself from overpass-turbo.eu as JSON and run
+`python scripts/fetch_network.py --roads-json export.json`.
+
+### Optional: live traffic comparison
+
+The app can ask an outside router for the same trip and price its route on ReRouter's model:
+
+- **OSRM** (OpenStreetMap's open-source router) works with no key. It has no traffic.
+- **TomTom** adds live and typical traffic. It needs a free TomTom developer key that you create yourself
+  (free tier: 2,500 routes a day). Before starting the server: `export TOMTOM_API_KEY=your-key`
+  (Windows: `set TOMTOM_API_KEY=your-key`).
+
+Without internet the comparison card just says it is unavailable; everything else works from the downloaded map.
 
 The road file is small enough to commit, so every branch and your friend's copy work offline afterwards.
 Check it with `pytest -q`: the `realnet` tests stop being skipped once the file is there.
@@ -50,11 +66,15 @@ roads itself from the downloaded file and you pick the weather by hand, so the d
 6. **Why this route.** Open the **Why this route** tab: the ML speed factors for the weather, each road's
    free-flow and current speed, and Dijkstra vs A* (same answer, A* explores fewer junctions). Press
    **Show the search on the map** to animate both searches.
-7. **Share.** Press the share button: the link reopens the same trip, time, weather and reports.
+7. **Against a real map service.** Press **Compare with live maps** under the routes. The outside route is drawn
+   dashed. Read the lines: what OSRM or TomTom expects, how long its route takes under ReRouter's simulated
+   traffic, and how much of the road they share. With TomTom this compares against real traffic.
+8. **Share.** Press the share button: the link reopens the same trip, time, weather and reports.
 
 ## Questions you may get
 
-- **Is the traffic real?** No. Roads are real; live traffic feeds (Google, TomTom, HERE) need paid keys. Each
+- **Is the traffic real?** ReRouter's own traffic is simulated. Roads are real, and the comparison card can
+  show TomTom's live-traffic time for the same trip when a free key is set. Each
   road's traffic level is sampled from P(traffic | hour) learned from the 50,000 trips, adjusted by road type,
   and clustered in space so jams look realistic. The ML part is how much each level and weather slows a road.
 - **How is a road's speed computed?** Free-flow speed (speed limit, else a typical speed for the road class)
@@ -73,6 +93,7 @@ roads itself from the downloaded file and you pick the weather by hand, so the d
 - Departure-time planner, incident reporting (jam, closure) with instant rerouting
 - Dijkstra, A* and SciPy agreement, with a search animation for the viva
 - Shareable trip links, offline road drawing when map tiles are unavailable, automated tests
+- Comparison with OSRM or TomTom: their route on the map, map-matched onto our graph and timed on our model
 
 ## Future improvements
 

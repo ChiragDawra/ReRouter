@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import external as X
 from . import router as R
 from .graph import RoadGraph
 from .osm import load_network_file
@@ -61,6 +62,7 @@ class Planner:
         self.traffic = TrafficModel(self.g, engine)
         self._build_search()
         self._dep_cache: dict = {}
+        self._len_csr = None
         cfg = REGIONS.get(net["region"].get("key", ""), {})
         self.region = {**cfg, **net["region"]}
         self.landmarks = self._resolve_landmarks(self.region.get("landmarks", []))
@@ -357,6 +359,130 @@ class Planner:
             "roads": roads[:12],
             "graph": g.summary(),
         }
+
+    # ------------------------------------------------------------ outside routers
+    def match_path(self, coords, step_m: float = 120.0, max_snap_m: float = 150.0):
+        """Map-match a polyline [[lat, lon], ...] onto our graph: snap points to junctions every ~step_m,
+        then join them with the shortest road path. Returns the list of directed edges."""
+        from scipy.sparse.csgraph import dijkstra as sp_dijkstra
+        g = self.g
+        if len(coords) < 2:
+            return []
+        pts, acc = [coords[0]], 0.0
+        for a, b in zip(coords, coords[1:]):
+            acc += R.haversine_m(a[0], a[1], b[0], b[1])
+            if acc >= step_m:
+                pts.append(b)
+                acc = 0.0
+        pts.append(coords[-1])
+        nodes = []
+        for la, lo in pts:
+            n = g.nearest_node(la, lo)
+            if g.distance_to_node_m(n, la, lo) > max_snap_m:
+                continue  # this stretch is off our map
+            if not nodes or nodes[-1] != n:
+                nodes.append(n)
+        if self._len_csr is None:
+            self._len_csr = g.csr(g.e_len)
+        edges = []
+        for a, b in zip(nodes, nodes[1:]):
+            straight = R.haversine_m(g.lat[a], g.lon[a], g.lat[b], g.lon[b])
+            dist, pred = sp_dijkstra(self._len_csr, directed=True, indices=a, return_predecessors=True,
+                                     limit=max(600.0, 4 * straight))
+            if not np.isfinite(dist[b]):
+                continue
+            path = [b]
+            while path[-1] != a:
+                path.append(int(pred[path[-1]]))
+            for e in R.path_edges(g, path[::-1]):
+                # drop there-and-back spurs that snapping can create
+                if edges and g.e_from[edges[-1]] == g.e_to[e] and g.e_to[edges[-1]] == g.e_from[e]:
+                    edges.pop()
+                else:
+                    edges.append(e)
+        return edges
+
+    def compare_external(self, p: dict, provider: str = "auto", now: bool = True):
+        """Route from an outside service, priced on our model under the same conditions as ReRouter's."""
+        prov = X.available()
+        if provider == "auto":
+            provider = prov["default"]
+        if provider not in X.PROVIDERS:
+            raise ValueError(f"provider must be one of {sorted(X.PROVIDERS)}")
+        label = X.PROVIDERS[provider]["label"]
+        out = {"provider": provider, "label": label, "about": X.PROVIDERS[provider]["about"],
+               "traffic_aware": X.PROVIDERS[provider]["traffic"], "providers": prov}
+        depart = None if now else X.next_departure(p.get("day", 2), p["hour"], p.get("minute", 0),
+                                                    self.region.get("timezone", "Asia/Kolkata"))
+        try:
+            theirs = X.route(provider, p["origin"], p["destination"], vehicle=p.get("vehicle", "Car"), depart=depart)
+        except PermissionError as err:
+            return {**out, "available": False, "reason": str(err), "setup": True}
+        except Exception as err:  # offline, timeout, service error
+            return {**out, "available": False, "reason": f"{label} could not be reached ({type(err).__name__})"}
+
+        g = self.g
+        o, d = self.snap(**p["origin"]), self.snap(**p["destination"])
+        vehicle, snap, secs, open_edge = self._conditions(p)
+        ours_path, ours_cost = R.scipy_path(g, secs, o["node"], d["node"], open_edge)
+        ours_edges = R.path_edges(g, ours_path) if ours_path else []
+        matched = self.match_path(theirs["coords"])
+        matched_km = float(g.e_len[matched].sum()) / 1000 if matched else 0.0
+        ratio = matched_km / theirs["km"] if theirs["km"] else 0.0
+        fair = 0.8 <= ratio <= 1.25
+        their_on_ours = float(secs[matched].sum()) / 60 if matched else None
+        uses_closed = bool(matched) and not bool(open_edge[matched].all())
+        ours_min = ours_cost / 60 if ours_path else None
+        ours_segs = {int(g.e_seg[e]) for e in ours_edges}
+        their_segs = {int(g.e_seg[e]) for e in matched}
+        shared = float(g.seg_len[list(ours_segs & their_segs)].sum()) if ours_segs else 0.0
+        same_share = shared / max(float(g.seg_len[list(ours_segs)].sum()), 1.0) if ours_segs else 0.0
+
+        step = max(1, len(theirs["coords"]) // 800)
+        coords = theirs["coords"][::step]
+        if coords[-1] != theirs["coords"][-1]:
+            coords.append(theirs["coords"][-1])
+        out.update({
+            "available": True,
+            "theirs": {"minutes": theirs["minutes"], "km": theirs["km"], "coords": coords,
+                       "free_flow_minutes": theirs.get("free_flow_minutes"),
+                       "traffic_delay_minutes": theirs.get("traffic_delay_minutes")},
+            "on_our_model": {"minutes": their_on_ours if fair else None, "km": matched_km,
+                             "match_ratio": round(ratio, 3), "fair": fair, "uses_closed": uses_closed},
+            "rerouter": {"minutes": ours_min, "km": float(g.e_len[ours_edges].sum()) / 1000 if ours_edges else None},
+            "same_roads_share": round(same_share, 3),
+            "depart": depart or "now",
+        })
+        out["summary"] = self._external_summary(out)
+        return out
+
+    @staticmethod
+    def _external_summary(c):
+        label, t, m, r = c["label"], c["theirs"], c["on_our_model"], c["rerouter"]
+        lines = []
+        if c["traffic_aware"]:
+            delay = t.get("traffic_delay_minutes") or 0
+            lines.append(f"{label} expects {t['minutes']:.0f} min for {t['km']:.1f} km with its own traffic data"
+                         + (f" ({delay:.0f} min of that is traffic delay)." if delay >= 1 else "."))
+        else:
+            lines.append(f"{label} says {t['minutes']:.0f} min for {t['km']:.1f} km, assuming empty roads.")
+        if not m["fair"]:
+            lines.append(f"Its route could not be matched closely enough to our map for a like-for-like time.")
+        elif m["uses_closed"]:
+            lines.append(f"Its route uses a road you closed, so ReRouter goes around it.")
+        elif r["minutes"] is not None:
+            diff = m["minutes"] - r["minutes"]
+            if diff >= 0.5:
+                lines.append(f"Under the same simulated traffic, its route takes {m['minutes']:.0f} min: "
+                             f"{diff:.0f} min slower than ReRouter's pick.")
+            elif diff <= -0.5:
+                lines.append(f"Under the same simulated traffic, its route takes {m['minutes']:.0f} min: "
+                             f"{-diff:.0f} min quicker than ReRouter's pick.")
+            else:
+                lines.append(f"Under the same simulated traffic, its route takes about as long as ReRouter's pick.")
+        if m["fair"]:
+            lines.append(f"Both use the same roads for {c['same_roads_share'] * 100:.0f}% of ReRouter's route.")
+        return lines
 
     # ------------------------------------------------------------ map layers
     def main_geometry(self):
