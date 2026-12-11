@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ReRouter · Route planner</title>
+  <link rel="stylesheet" href="/static/vendor/leaflet.css">
+  <link rel="stylesheet" href="/static/simple/simple.css?v=1">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-row">
+    <div class="brand"><span class="logo">R</span><div><b>ReRouter</b><small id="region">Loading road network…</small></div></div>
+    <a class="top-link" href="/dashboard">Model dashboard</a>
+  </div>
+</header>
+
+<main class="wrap layout">
+  <section class="card form" aria-label="Plan a trip">
+    <h1>Plan a trip</h1>
+    <label class="field">From
+      <input id="from" list="from-list" placeholder="Type a place or road" autocomplete="off">
+      <datalist id="from-list"></datalist>
+    </label>
+    <label class="field">To
+      <input id="to" list="to-list" placeholder="Type a place or road" autocomplete="off">
+      <datalist id="to-list"></datalist>
+    </label>
+    <p class="hint">Or click the map: first click sets the start, second sets the destination.</p>
+    <div class="grid2">
+      <label class="field">Day<select id="day"></select></label>
+      <label class="field">Time<input id="time" type="time" value="09:00" step="900"></label>
+      <label class="field">Weather<select id="weather"><option>Clear</option><option>Rain</option><option>Fog</option></select></label>
+      <label class="field">Vehicle<select id="vehicle"><option>Car</option><option>Two-wheeler</option><option>Bus</option></select></label>
+    </div>
+    <div class="buttons">
+      <button class="btn primary" id="go">Find route</button>
+      <button class="btn" id="now">Use current time</button>
+      <button class="btn" id="reset">Clear</button>
+    </div>
+    <p class="msg" id="msg" hidden></p>
+  </section>
+
+  <section class="card map-card"><div id="map"></div>
+    <div class="legend"><span><i style="background:#2563eb"></i>Fastest</span><span><i style="background:#9ca3af"></i>Shortest</span></div>
+  </section>
+
+  <section class="card results" id="results" hidden>
+    <h2 id="summary"></h2>
+    <div class="compare" id="compare"></div>
+    <h3>Directions (fastest route)</h3>
+    <ol class="steps" id="steps"></ol>
+    <p class="hint" id="leave"></p>
+  </section>
+</main>
+
+<footer class="wrap foot"><span id="attr">Road data © OpenStreetMap contributors</span><span>Traffic is simulated from patterns learned in the dataset.</span></footer>
+
+<script src="/static/vendor/leaflet.js"></script>
+<script src="/static/simple/simple.js?v=1"></script>
+</body>
+</html>

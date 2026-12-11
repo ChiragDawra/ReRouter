@@ -78,6 +78,13 @@ def _trip(body):
 
 @app.get("/")
 def index():
+    """The route planner on the real road network."""
+    return send_from_directory(STATIC / "simple", "index.html")
+
+
+@app.get("/dashboard")
+def dashboard():
+    """The original CE-2 model dashboard (EDA, model results, zone graph)."""
     return send_from_directory(STATIC, "index.html")
 
 
@@ -143,5 +150,5 @@ if __name__ == "__main__":
         print(f"Real road network not loaded: {err}")
     port = int(os.environ.get("PORT", 8050))
     host = os.environ.get("HOST", "127.0.0.1")
-    print(f"ReRouter UI running at http://127.0.0.1:{port}")
+    print(f"ReRouter route planner: http://127.0.0.1:{port}   (CE-2 model dashboard: http://127.0.0.1:{port}/dashboard)")
     app.run(host=host, port=port, debug=False, threaded=True)
