@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReRouter API</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#15202b; --mut:#5b6875; --line:#e3e7ec; --get:#2563eb; --post:#1a7f4b; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f141a; --card:#171e26; --ink:#e8edf2; --mut:#9aa7b4; --line:#26303b; } }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:22px 24px 8px; } h1 { margin:0 0 4px; font-size:22px; } header p { margin:0; color:var(--mut); max-width:760px; }
+  header a { color:var(--get); } main { padding:8px 24px 40px; max-width:980px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--mut); margin:26px 0 8px; }
+  details { background:var(--card); border:1px solid var(--line); border-radius:10px; margin:6px 0; }
+  summary { cursor:pointer; padding:10px 14px; display:flex; gap:12px; align-items:baseline; list-style:none; }
+  .m { font:600 12px ui-monospace,monospace; padding:2px 8px; border-radius:6px; color:#fff; min-width:42px; text-align:center; }
+  .get { background:var(--get); } .post { background:var(--post); } code { font:13px ui-monospace,monospace; }
+  .body { padding:0 14px 12px; border-top:1px solid var(--line); } .mut { color:var(--mut); }
+  pre { background:var(--bg); padding:10px; border-radius:8px; overflow:auto; font-size:12.5px; }
+  table { border-collapse:collapse; font-size:13.5px; } td { padding:3px 10px 3px 0; vertical-align:top; }
+</style>
+</head>
+<body>
+<header><h1>ReRouter API</h1><p id="desc"></p>
+<p><a href="/api/openapi.json">openapi.json</a> · import it into Postman or Swagger to try the calls.</p></header>
+<main id="main"></main>
+<script>
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+fetch("/api/openapi.json").then(r => r.json()).then(spec => {
+  document.getElementById("desc").textContent = spec.info.description;
+  const groups = {};
+  for (const [path, ops] of Object.entries(spec.paths))
+    for (const [method, o] of Object.entries(ops)) (groups[o.tags[0]] ||= []).push({path, method, o});
+  const order = spec.tags.map(t => t.name);
+  document.getElementById("main").innerHTML = order.filter(t => groups[t]).map(t => `<h2>${esc(t)}</h2>` + groups[t].map(({path, method, o}) => {
+    const schema = o.requestBody?.content["application/json"].schema;
+    const params = (o.parameters || []).map(p => `<tr><td><code>${esc(p.name)}</code></td><td class="mut">${esc(p.in)}${p.required ? ", required" : ""}</td><td>${esc(p.description || "")}</td></tr>`).join("");
+    const resp = Object.entries(o.responses).map(([c, r]) => `<tr><td><code>${esc(c)}</code></td><td>${esc(r.description)}</td></tr>`).join("");
+    return `<details><summary><span class="m ${method}">${method.toUpperCase()}</span><code>${esc(path)}</code><span class="mut">${esc(o.summary)}</span></summary>
+      <div class="body">${o.description ? `<p>${esc(o.description)}</p>` : ""}
+      ${params ? `<p><b>Parameters</b></p><table>${params}</table>` : ""}
+      ${schema ? `<p><b>JSON body</b></p><pre>${esc(JSON.stringify(schema, null, 1))}</pre>` : ""}
+      <p><b>Responses</b></p><table>${resp}</table></div></details>`;
+  }).join("")).join("");
+});
+</script>
+</body>
+</html>

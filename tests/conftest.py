@@ -8,6 +8,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "app"), str(ROOT / "tests" / "fixtures")]
 warnings.filterwarnings("ignore", message=".*Trying to unpickle estimator.*")
+os.environ["RER_DB"] = ":memory:"                          # never write the real data/rerouter.db in tests
+os.environ["RER_CALIBRATION"] = str(ROOT / "tests" / "_no_calibration.json")  # start uncalibrated
 
 from synthetic_city import REGION, make_overpass  # noqa: E402
 from roadnet.osm import build_network, save_network  # noqa: E402
@@ -56,3 +58,13 @@ def trip(planner, **kw):
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "realnet: runs on the downloaded real road network (data/network/)")
+
+
+@pytest.fixture()
+def store():
+    """A fresh, empty shared store for one test."""
+    from roadnet.store import Store, set_store
+    st = Store(":memory:")
+    set_store(st)
+    yield st
+    set_store(Store(":memory:"))
