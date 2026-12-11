@@ -6,8 +6,12 @@
   <meta name="theme-color" content="#ffffff">
   <title>ReRouter · Smarter routes for the Tricity</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%2314181f'/%3E%3Cpath d='M9 23V14a5 5 0 0 1 5-5h9' stroke='%23fff' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3Cpath d='M19 5l4 4-4 4' stroke='%2322c55e' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="ReRouter">
   <link rel="stylesheet" href="/static/vendor/leaflet.css">
-  <link rel="stylesheet" href="/static/pro/app.css?v=1">
+  <link rel="stylesheet" href="/static/pro/app.css?v=2">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -33,6 +37,11 @@
     <symbol id="i-share" viewBox="0 0 24 24"><path d="M10 14l10-10M14 4h6v6M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></symbol>
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="16.5" cy="9.5" r="2.4"/><path d="M15.5 14.2A4.5 4.5 0 0 1 21 18.5"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-6.5 8 6.5"/><path d="M6.5 9.5V19h11V9.5"/><path d="M10 19v-5h4v5"/></symbol>
+    <symbol id="i-work" viewBox="0 0 24 24"><rect x="3.5" y="7.5" width="17" height="11.5" rx="2"/><path d="M9 7.5V5.5h6v2M3.5 12.5h17"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4l2.5 5.2 5.6.8-4 4 1 5.6-5.1-2.7-5.1 2.7 1-5.6-4-4 5.6-.8z"/></symbol>
+    <symbol id="i-nav" viewBox="0 0 24 24"><path d="M12 3l7 18-7-4-7 4z"/></symbol>
     <symbol id="i-t-straight" viewBox="0 0 24 24"><path d="M12 20V5M12 5l-4 4M12 5l4 4"/></symbol>
     <symbol id="i-t-left" viewBox="0 0 24 24"><path d="M16 20v-7a3 3 0 0 0-3-3H6M6 10l4-4M6 10l4 4"/></symbol>
     <symbol id="i-t-right" viewBox="0 0 24 24"><path d="M8 20v-7a3 3 0 0 1 3-3h7M18 10l-4-4M18 10l-4 4"/></symbol>
@@ -77,6 +86,7 @@
       <span class="od-dot from" aria-hidden="true"></span>
       <div class="input-wrap">
         <input id="from" class="place-input" placeholder="Start: a place, area or road" autocomplete="off" spellcheck="false" aria-label="Start">
+        <button class="star-btn" data-save="from" aria-label="Save this place" hidden><svg class="ic sm"><use href="#i-star"/></svg></button>
         <button class="clear-btn" data-clear="from" aria-label="Clear start" hidden><svg class="ic sm"><use href="#i-x"/></svg></button>
       </div>
     </div>
@@ -84,11 +94,20 @@
       <span class="od-dot to" aria-hidden="true"><svg class="ic sm"><use href="#i-pin"/></svg></span>
       <div class="input-wrap">
         <input id="to" class="place-input" placeholder="Destination" autocomplete="off" spellcheck="false" aria-label="Destination">
+        <button class="star-btn" data-save="to" aria-label="Save this place" hidden><svg class="ic sm"><use href="#i-star"/></svg></button>
         <button class="clear-btn" data-clear="to" aria-label="Clear destination" hidden><svg class="ic sm"><use href="#i-x"/></svg></button>
       </div>
     </div>
     <button class="icon-btn swap" id="swap" title="Swap start and destination" aria-label="Swap start and destination"><svg class="ic"><use href="#i-swap"/></svg></button>
     <div class="suggest" id="suggest" role="listbox" hidden></div>
+    <div class="popover save-pop" id="save-pop" hidden>
+      <div class="pop-title">Save <span id="save-pop-name"></span> as</div>
+      <div class="save-kinds">
+        <button data-kind="home"><svg class="ic"><use href="#i-home"/></svg>Home</button>
+        <button data-kind="work"><svg class="ic"><use href="#i-work"/></svg>Work</button>
+        <button data-kind="star"><svg class="ic"><use href="#i-star"/></svg>Favourite</button>
+      </div>
+    </div>
   </section>
 
   <div class="quick" id="quick" aria-label="Popular places"></div>
@@ -104,10 +123,11 @@
       <div class="seg wide" id="time-mode">
         <button data-m="now">Leave now</button>
         <button data-m="at">Depart at</button>
+        <button data-m="arrive">Arrive by</button>
       </div>
       <div class="time-fields" id="time-fields">
         <label>Day<select id="t-day"></select></label>
-        <label>Time<input type="time" id="t-time" step="900" value="09:00"></label>
+        <label id="t-time-label">Time<input type="time" id="t-time" step="900" value="09:00"></label>
       </div>
       <div class="pop-note" id="t-note"></div>
       <button class="btn primary block" id="t-done">Done</button>
@@ -124,8 +144,14 @@
     </div>
 
     <div id="results" hidden>
+      <div class="leave-by" id="leave-by" hidden></div>
       <div class="banner" id="banner"></div>
       <div class="routes" id="routes" role="list"></div>
+      <div class="go-row">
+        <button class="btn primary" id="nav-start"><svg class="ic sm"><use href="#i-nav"/></svg>Start</button>
+        <button class="btn" id="nav-sim"><svg class="ic sm"><use href="#i-play"/></svg>Simulate drive</button>
+        <span class="go-note" id="go-note"></span>
+      </div>
 
       <section class="ext" id="ext" aria-live="polite">
         <div class="ext-head">
@@ -159,7 +185,7 @@
 
   <footer class="panel-foot">
     <span id="attribution">Road data © OpenStreetMap contributors</span>
-    <button class="link-btn" id="about-btn">How this works</button>
+    <span class="foot-links"><a href="/ops" target="_blank" rel="noopener">Status</a><a href="/api/docs" target="_blank" rel="noopener">API</a><button class="link-btn" id="about-btn">How this works</button></span>
   </footer>
 </aside>
 
@@ -178,6 +204,31 @@
     <span id="scenario-text"></span>
     <button class="link-btn" id="reroll"><svg class="ic sm"><use href="#i-dice"/></svg>Another day</button>
     <button class="link-btn danger" id="clear-incidents" hidden></button>
+  </div>
+</div>
+
+<div class="navbar" id="navbar" hidden aria-live="polite">
+  <div id="nav-live">
+    <div class="nav-next">
+      <span class="nav-turn" id="nav-turn"></span>
+      <div><div class="nav-dist" id="nav-dist"></div><div class="nav-text" id="nav-text"></div></div>
+    </div>
+    <div class="nav-foot">
+      <div class="nav-stats"><b id="nav-eta"></b><span id="nav-arrive"></span><span id="nav-left"></span></div>
+      <div class="nav-road" id="nav-road"></div>
+      <div class="nav-acts">
+        <span class="nav-mode" id="nav-mode"></span>
+        <div class="seg nav-speed" id="nav-speed" title="Simulation speed"><button data-x="10">10×</button><button data-x="30">30×</button><button data-x="60">60×</button></div>
+        <button class="btn small" id="nav-report"><svg class="ic sm"><use href="#i-alert"/></svg>Jam here</button>
+        <button class="btn small danger" id="nav-end">End</button>
+      </div>
+    </div>
+  </div>
+  <div class="nav-arrived" id="nav-arrived" hidden>
+    <svg class="ic big"><use href="#i-check"/></svg>
+    <p id="nav-arrived-text"></p>
+    <p class="note" id="nav-arrived-note"></p>
+    <button class="btn primary" id="nav-done">Done</button>
   </div>
 </div>
 
@@ -214,6 +265,6 @@
 
 <script src="/static/vendor/leaflet.js"></script>
 <script src="/static/vendor/chart.umd.min.js"></script>
-<script src="/static/pro/app.js?v=1"></script>
+<script src="/static/pro/app.js?v=2"></script>
 </body>
 </html>

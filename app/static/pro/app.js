@@ -65,6 +65,17 @@
     toastTimer = setTimeout(() => (t.hidden = true), 2600);
   }
 
+  // ------------------------------------------------------------------ device storage
+  const store = {
+    get(k, d) { try { const v = JSON.parse(localStorage.getItem(`rr.${k}`)); return v ?? d; } catch (_) { return d; } },
+    set(k, v) { try { localStorage.setItem(`rr.${k}`, JSON.stringify(v)); } catch (_) { /* private mode */ } },
+  };
+  const CLIENT = store.get("client") || (() => {
+    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    store.set("client", id);
+    return id;
+  })();
+
   // ------------------------------------------------------------------ state
   const S = {
     info: null,
@@ -77,7 +88,12 @@
     weatherSource: "manual", // or "live"
     live: null,
     seed: 1,
-    incidents: {}, // seg -> "jam" | "closed"
+    incidents: {}, // seg -> "jam" | "closed"  (this browser's what-if, from a shared link)
+    shared: [], // live reports from every driver, from the server
+    sharedMap: {}, // seg -> kind, a closure wins
+    sharedVersion: -1,
+    saved: store.get("saved", []), // [{kind: "home"|"work"|"star", name, lat, lon}]
+    recent: store.get("recent", []), // [{from, to}]
     plan: null,
     selected: "fastest",
     tab: "steps",
@@ -95,6 +111,7 @@
 
   function when() {
     if (S.time.mode === "now") return nowInTz();
+    if (S.time.mode === "arrive" && S.time.leave) return S.time.leave;
     return { day: S.time.day, hour: S.time.hour, minute: S.time.minute };
   }
 
@@ -192,7 +209,7 @@
   }
 
   function segColor(seg, level) {
-    const inc = S.incidents[seg];
+    const inc = S.incidents[seg] || S.sharedMap[seg];
     if (inc === "closed") return COLORS.closed;
     if (inc === "jam") return COLORS.jam;
     return COLORS[level];
@@ -247,8 +264,11 @@
     try { s = await api(`segment/${seg}`, conditions()); } catch (e) { toast(e.message); return; }
     const mid = s.coords[Math.floor(s.coords.length / 2)];
     segMid.set(seg, mid);
-    const inc = S.incidents[seg];
+    const local = S.incidents[seg];
+    const shared = S.shared.find((r) => r.seg === seg && (r.kind === "closed" || !S.shared.some((x) => x.seg === seg && x.kind === "closed")));
+    const inc = local || shared?.kind;
     const levelText = !s.open ? "Closed" : inc === "jam" ? "Jam reported" : { Low: "Free flow", Medium: "Busy", High: "Heavy traffic" }[s.level];
+    const sharedLine = shared ? `<div class="shared-line">${icon("i-users", "ic sm")}<span>Reported by drivers${shared.confirms ? `, confirmed ${shared.confirms}×` : ""} · ${fmtAgo(shared.age_min)} · clears in ${fmtMin(shared.expires_in_min)}</span></div>` : "";
     const html = `<div class="road-pop">
       <h4>${esc(s.name)}</h4>
       <div class="sub">${esc(s.cls.replace(/_/g, " "))} road · ${fmtM(s.m)}${s.oneway ? " · one way" : ""}</div>
@@ -257,23 +277,44 @@
         <span>Free flow</span><span>${Math.round(s.free_flow)} km/h${s.speed_limit ? ` (limit ${s.speed_limit})` : ""}</span>
         <span>ML factor</span><span>× ${s.factor.toFixed(2)} for ${esc(s.level)} traffic in ${esc(S.weather)}</span>
       </div>
+      ${sharedLine}
       <div class="acts">
-        ${inc ? `<button class="btn small" data-inc="clear">${icon("i-check", "ic sm")}Clear report</button>` : `
+        ${local ? `<button class="btn small" data-inc="clear-local">${icon("i-check", "ic sm")}Remove what-if</button>`
+        : shared ? `<button class="btn small" data-inc="${shared.kind}">${icon("i-alert", "ic sm")}Still there</button>
+        <button class="btn small" data-inc="clear-shared" data-rid="${shared.id}">${icon("i-check", "ic sm")}It's clear now</button>` : `
         <button class="btn small" data-inc="jam">${icon("i-alert", "ic sm")}Report jam</button>
-        <button class="btn small" data-inc="closed">${icon("i-block", "ic sm")}Close road</button>`}
-      </div></div>`;
+        <button class="btn small" data-inc="closed">${icon("i-block", "ic sm")}Report closure</button>`}
+      </div>
+      ${!local && !shared ? '<div class="pop-hint">Reports go to every ReRouter user and clear on their own.</div>' : ""}</div>`;
     const pop = L.popup({ maxWidth: 300, autoPanPaddingTopLeft: [430, 20] }).setLatLng(latlng || mid).setContent(html).openOn(map);
     const el = pop.getElement();
-    $$("[data-inc]", el).forEach((b) => b.addEventListener("click", () => {
+    $$("[data-inc]", el).forEach((b) => b.addEventListener("click", async () => {
       const kind = b.dataset.inc;
-      if (kind === "clear") delete S.incidents[seg]; else S.incidents[seg] = kind;
       map.closePopup();
-      onIncidentsChanged(kind === "clear" ? "Report cleared" : kind === "jam" ? "Jam reported. Routes updated." : "Road closed. Routes updated.");
+      if (kind === "clear-local") { delete S.incidents[seg]; onIncidentsChanged("What-if removed"); return; }
+      try {
+        if (kind === "clear-shared") {
+          await api(`reports/${b.dataset.rid}/clear`, {});
+          toast("Thanks. The report is cleared for everyone.");
+        } else {
+          const r = await api("reports", { seg, kind, client: CLIENT });
+          toast(r.merged ? "Thanks for confirming. Everyone's routes keep avoiding it."
+            : kind === "jam" ? "Jam reported to everyone. Routes updated." : "Closure reported to everyone. Routes updated.");
+        }
+      } catch (e) { toast(e.status === 429 ? "You've sent a lot of reports. Try again later." : e.message); return; }
+      await pollReports(true);
     }));
   }
 
   function drawIncidents() {
     incidentLayer.clearLayers();
+    for (const r of S.shared) {
+      if (S.sharedMap[r.seg] !== r.kind || r.lat == null) continue;
+      const ic = L.divIcon({ className: "", iconSize: [26, 26], iconAnchor: [13, 13],
+        html: `<div class="inc-icon shared ${r.kind}">${icon(r.kind === "jam" ? "i-alert" : "i-block")}${r.confirms ? `<b>${r.confirms + 1}</b>` : ""}</div>` });
+      L.marker([r.lat, r.lon], { icon: ic, pane: "incidents", keyboard: false, title: `${r.road || "Road"}: ${r.kind === "jam" ? "jam" : "closed"}` })
+        .on("click", () => openRoad(r.seg, L.latLng(r.lat, r.lon))).addTo(incidentLayer);
+    }
     for (const [seg, kind] of Object.entries(S.incidents)) {
       const mid = segMid.get(+seg);
       if (!mid) continue;
@@ -285,7 +326,7 @@
     const n = Object.keys(S.incidents).length;
     const btn = $("#clear-incidents");
     btn.hidden = n === 0;
-    btn.textContent = n === 1 ? "Clear 1 report" : `Clear ${n} reports`;
+    btn.textContent = n === 1 ? "Remove 1 what-if" : `Remove ${n} what-ifs`;
   }
 
   async function ensureIncidentMids() {
@@ -306,6 +347,31 @@
     if (msg) toast(msg);
   }
 
+  const fmtAgo = (min) => (min < 1 ? "just now" : min < 60 ? `${Math.round(min)} min ago` : `${Math.round(min / 60)} h ago`);
+
+  async function pollReports(force = false) {
+    let d;
+    try { d = await api("reports"); } catch (_) { return; }
+    if (!force && d.version === S.sharedVersion && d.reports.length === S.shared.length) return;
+    const before = S.sharedMap;
+    S.sharedVersion = d.version;
+    S.shared = d.reports;
+    S.sharedMap = {};
+    for (const r of d.reports) if (S.sharedMap[r.seg] !== "closed") S.sharedMap[r.seg] = r.kind;
+    const fresh = Object.entries(S.sharedMap).filter(([seg, k]) => before[seg] !== k).map(([seg, k]) => [+seg, k]);
+    drawIncidents();
+    refreshTraffic();
+    updateScenario();
+    if (NAV.active) return navReportsChanged(fresh);
+    if (!S.plan || !S.from || !S.to) return;
+    const route = S.plan.routes.find((x) => x.id === S.selected);
+    const hit = fresh.some(([seg]) => route?.segments.some((s) => s.seg === seg));
+    if (force || hit) {
+      if (hit && !force) toast("A driver reported a problem on your route. Routes updated.");
+      planTrip();
+    }
+  }
+
   // ------------------------------------------------------------------ scenario bar
   function updateScenario() {
     const w = when();
@@ -313,6 +379,8 @@
     let text = `${S.time.mode === "now" ? "Now" : DAYS[w.day].slice(0, 3)}, ${fmtClock(w.hour, w.minute)}${peak ? " (peak hour)" : ""} · ${S.weather}`;
     if (traffic.share) text += ` · heavy on ${pct(traffic.share.High)} of roads`;
     if (S.seed !== 1) text += ` · day ${S.seed}`;
+    const nShared = Object.keys(S.sharedMap).length;
+    if (nShared) text += ` · ${nShared} driver report${nShared === 1 ? "" : "s"}`;
     $("#scenario-text").textContent = text;
   }
 
@@ -325,6 +393,52 @@
     const p = S[which];
     inputs[which].value = p ? p.name : "";
     $(`[data-clear="${which}"]`).hidden = !p;
+    const star = $(`[data-save="${which}"]`);
+    if (star) {
+      star.hidden = !p || p.name === "Current position";
+      const sv = p && savedAt(p);
+      star.classList.toggle("on", !!sv);
+      star.title = sv ? `Saved as ${SAVED_LABEL[sv.kind]}. Click to remove.` : "Save this place";
+    }
+  }
+
+  const near = (a, b) => Math.abs(a.lat - b.lat) < 2e-4 && Math.abs(a.lon - b.lon) < 2e-4;
+  const savedAt = (p) => S.saved.find((x) => near(x, p));
+
+  function saveSaved() { store.set("saved", S.saved); renderQuick(); setInput("from"); setInput("to"); }
+
+  $$("[data-save]").forEach((b) => b.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const p = S[b.dataset.save];
+    if (!p) return;
+    const sv = savedAt(p);
+    if (sv) { S.saved = S.saved.filter((x) => x !== sv); saveSaved(); toast(`Removed ${p.name} from saved places`); return; }
+    const pop = $("#save-pop");
+    pop.hidden = false;
+    pop.dataset.which = b.dataset.save;
+    $("#save-pop-name").textContent = p.name;
+    const r = b.getBoundingClientRect(), pr = $("#panel").getBoundingClientRect();
+    pop.style.top = `${r.bottom - pr.top + 6}px`;
+  }));
+  $$("#save-pop [data-kind]").forEach((b) => b.addEventListener("click", () => {
+    const pop = $("#save-pop");
+    const p = S[pop.dataset.which];
+    pop.hidden = true;
+    if (!p) return;
+    const kind = b.dataset.kind;
+    if (kind !== "star") S.saved = S.saved.filter((x) => x.kind !== kind); // one Home, one Work
+    S.saved.unshift({ kind, name: p.name, lat: p.lat, lon: p.lon });
+    S.saved = S.saved.slice(0, 12);
+    saveSaved();
+    toast(kind === "star" ? `Saved ${p.name}` : `${p.name} is now your ${SAVED_LABEL[kind]}`);
+  }));
+  document.addEventListener("click", (ev) => { const p = $("#save-pop"); if (!p.hidden && !p.contains(ev.target)) p.hidden = true; });
+
+  function rememberTrip() {
+    const t = { from: { name: S.from.name, lat: S.from.lat, lon: S.from.lon }, to: { name: S.to.name, lat: S.to.lat, lon: S.to.lon } };
+    if (t.from.name === "Current position") return;
+    S.recent = [t, ...S.recent.filter((x) => !(near(x.from, t.from) && near(x.to, t.to)))].slice(0, 6);
+    store.set("recent", S.recent);
   }
 
   function highlight(name, q) {
@@ -335,6 +449,7 @@
 
   function catIcon(cat) {
     if (cat === "road") return "i-t-straight";
+    if (cat.startsWith("saved-")) return { "saved-home": "i-home", "saved-work": "i-work" }[cat] || "i-star";
     if (cat.startsWith("place:")) return "i-pin";
     return "i-pin";
   }
@@ -349,7 +464,7 @@
     }
     sug.innerHTML = items.map((it, i) => `
       <div class="sg-item${it.action ? " action" : ""}${i === sugIndex ? " active" : ""}" role="option" data-i="${i}">
-        <span class="sg-icon">${icon(it.action ? "i-locate" : catIcon(it.cat || ""), "ic sm")}</span>
+        <span class="sg-icon">${icon(it.action === "trip" ? "i-clock" : it.action ? "i-locate" : catIcon(it.cat || ""), "ic sm")}</span>
         <span><div class="sg-name">${it.action ? esc(it.name) : highlight(it.name, q)}</div>
         <div class="sg-meta">${esc([it.label, it.area].filter(Boolean).join(" · "))}</div></span>
       </div>`).join("");
@@ -357,9 +472,12 @@
     $$(".sg-item", sug).forEach((el) => el.addEventListener("mousedown", (ev) => { ev.preventDefault(); choose(+el.dataset.i); }));
   }
 
+  const SAVED_LABEL = { home: "Home", work: "Work", star: "Saved" };
   function defaultSuggestions() {
     const items = [{ action: "locate", name: "Your location", label: "Uses this device's location" },
       { action: "map", name: "Choose on the map", label: "Click any road" }];
+    for (const p of S.saved) items.push({ name: p.name, lat: p.lat, lon: p.lon, label: SAVED_LABEL[p.kind], cat: `saved-${p.kind}` });
+    for (const t of S.recent.slice(0, 4)) items.push({ action: "trip", name: `${t.from.name} → ${t.to.name}`, label: "Recent trip", trip: t });
     for (const l of S.info?.landmarks || []) items.push({ ...l, name: l.name });
     return items;
   }
@@ -383,6 +501,11 @@
     closeSuggest();
     inputs[which].blur();
     if (it.action === "locate") return locate(which);
+    if (it.action === "trip") {
+      S.from = { ...it.trip.from }; S.to = { ...it.trip.to };
+      setInput("from"); setInput("to"); placeMarker("from"); placeMarker("to");
+      return planTrip();
+    }
     if (it.action === "map") {
       pickingFor = which;
       inputs[which].classList.add("picking");
@@ -440,9 +563,12 @@
 
   function renderQuick() {
     const q = $("#quick");
-    q.innerHTML = (S.info?.landmarks || []).map((l, i) => `<button data-i="${i}" title="${esc(l.name)}">${esc(l.short)}</button>`).join("");
+    const saved = S.saved.filter((p) => p.kind !== "star").concat(S.saved.filter((p) => p.kind === "star")).slice(0, 4);
+    const marks = (S.info?.landmarks || []).filter((l) => !saved.some((p) => near(p, l)));
+    q.innerHTML = saved.map((p, i) => `<button class="saved" data-s="${i}" title="${esc(p.name)}">${icon(p.kind === "home" ? "i-home" : p.kind === "work" ? "i-work" : "i-star", "ic sm")}${esc(p.kind === "star" ? p.name.split(",")[0] : SAVED_LABEL[p.kind])}</button>`).join("")
+      + marks.map((l) => `<button data-i="${S.info.landmarks.indexOf(l)}" title="${esc(l.name)}">${esc(l.short)}</button>`).join("");
     $$("button", q).forEach((b) => b.addEventListener("click", () => {
-      const l = S.info.landmarks[+b.dataset.i];
+      const l = b.dataset.s != null ? saved[+b.dataset.s] : S.info.landmarks[+b.dataset.i];
       const which = !S.from ? "from" : !S.to ? "to" : "to";
       S[which] = { name: l.name, lat: l.lat, lon: l.lon };
       afterPlaceSet(which, true);
@@ -518,23 +644,31 @@
   function syncTimeUI() {
     $$("#time-mode button").forEach((b) => b.classList.toggle("on", b.dataset.m === S.time.mode));
     $("#time-fields").classList.toggle("disabled", S.time.mode === "now");
+    $("#t-time-label").firstChild.textContent = S.time.mode === "arrive" ? "Arrive by" : "Time";
     $("#t-day").value = S.time.day;
     $("#t-time").value = `${String(S.time.hour).padStart(2, "0")}:${String(S.time.minute).padStart(2, "0")}`;
     const w = when();
-    $("#time-label").textContent = S.time.mode === "now" ? "Leave now" : `${DAYS[w.day].slice(0, 3)} ${fmtClock(w.hour, w.minute)}`;
+    $("#time-label").textContent = S.time.mode === "now" ? "Leave now"
+      : S.time.mode === "arrive" ? `Arrive by ${DAYS[S.time.day].slice(0, 3)} ${fmtClock(S.time.hour, S.time.minute)}`
+      : `${DAYS[w.day].slice(0, 3)} ${fmtClock(w.hour, w.minute)}`;
     const peak = (S.info?.peak_hours || []).includes(w.hour);
-    $("#t-note").textContent = peak ? "Peak hour: roads are busier in the training data." : "Off-peak: traffic is usually lighter.";
+    $("#t-note").textContent = S.time.mode === "arrive" ? "ReRouter works out when to leave, using the expected traffic at each hour."
+      : peak ? "Peak hour: roads are busier in the training data." : "Off-peak: traffic is usually lighter.";
   }
   $("#time-btn").addEventListener("click", (ev) => { ev.stopPropagation(); togglePop(timePop, $("#time-btn")); });
   $$("#time-mode button").forEach((b) => b.addEventListener("click", () => {
     S.time.mode = b.dataset.m;
-    if (S.time.mode === "at" && !S._timeTouched) Object.assign(S.time, nowInTz());
+    S.time.leave = null;
+    if (S.time.mode !== "now" && !S._timeTouched) {
+      Object.assign(S.time, nowInTz());
+      if (S.time.mode === "arrive") { const t = S.time.hour * 60 + S.time.minute + 60; S.time.hour = Math.floor(t / 60) % 24; S.time.minute = Math.floor((t % 60) / 15) * 15; }
+    }
     syncTimeUI();
   }));
-  $("#t-day").addEventListener("change", (e) => { S.time.day = +e.target.value; S._timeTouched = true; syncTimeUI(); });
+  $("#t-day").addEventListener("change", (e) => { S.time.day = +e.target.value; S.time.leave = null; S._timeTouched = true; syncTimeUI(); });
   $("#t-time").addEventListener("change", (e) => {
     const [h, m] = (e.target.value || "09:00").split(":").map(Number);
-    S.time.hour = h; S.time.minute = m; S._timeTouched = true; syncTimeUI();
+    S.time.hour = h; S.time.minute = m; S.time.leave = null; S._timeTouched = true; syncTimeUI();
   });
   $("#t-done").addEventListener("click", () => { togglePop(timePop, $("#time-btn"), false); conditionsChanged(); });
 
@@ -621,6 +755,10 @@
     $("#banner").hidden = true;
     $("#routes").innerHTML = '<div class="skeleton"></div><div class="skeleton" style="height:84px"></div>';
     $("#panel").classList.add("expanded");
+    if (S.time.mode === "arrive") {
+      try { await computeLeave(); } catch (e) { if (seq === S.planSeq) showError(e.message); return; }
+      if (seq !== S.planSeq) return;
+    }
     lastCondKey = JSON.stringify(conditions());
     let plan;
     try { plan = await api("plan", tripBody()); } catch (e) {
@@ -630,11 +768,30 @@
     if (seq !== S.planSeq) return;
     if (plan.error) { routeLayer.clearLayers(); showError(plan.error); return; }
     S.plan = plan;
+    rememberTrip();
     resetExternal();
     S.depart = null;
     S.explain = null;
     if (!plan.routes.find((r) => r.id === S.selected)) S.selected = "fastest";
-    renderPlan(true);
+    renderPlan(!NAV.active);
+  }
+
+  // Arrive by: the latest departure (5-minute steps) whose expected trip still gets there with 3 minutes spare.
+  async function computeLeave() {
+    const target = S.time.hour * 60 + S.time.minute;
+    const d = await api("departure", tripBody({ day: S.time.day, hour: S.time.hour, minute: S.time.minute, before: 0, after: 0 }));
+    let pick = null;
+    for (let t = target - 5; t >= target - 300; t -= 5) {
+      const h = Math.floor(((t % 1440) + 1440) % 1440 / 60);
+      const trip = d.curve[h];
+      if (trip == null) continue;
+      if (t + trip + 3 <= target) { pick = { t, trip }; break; }
+    }
+    if (!pick) throw new Error("This trip takes too long to plan an arrival time. Try Depart at instead.");
+    const dayShift = Math.floor(pick.t / 1440);
+    const tt = ((pick.t % 1440) + 1440) % 1440;
+    S.time.leave = { day: (S.time.day + dayShift + 7) % 7, hour: Math.floor(tt / 60), minute: tt % 60 };
+    S.time.leaveSpare = Math.round(target - pick.t - pick.trip);
   }
 
   function etaClass(r) {
@@ -667,6 +824,15 @@
     const c = p.comparison;
     const banner = $("#banner");
     banner.hidden = false;
+    const lb = $("#leave-by");
+    if (S.time.mode === "arrive" && S.time.leave) {
+      const fast = p.routes.find((r) => r.id === "fastest") || p.routes[0];
+      const w = S.time.leave;
+      const arrive = w.hour * 60 + w.minute + fast.minutes;
+      const spare = Math.round(S.time.hour * 60 + S.time.minute - arrive);
+      lb.hidden = false;
+      lb.innerHTML = `${icon("i-clock")}<div><b>Leave by ${fmtClock(w.hour, w.minute)}</b> to arrive by ${fmtClock(S.time.hour, S.time.minute)}<span>${spare >= 1 ? `${spare} min to spare on today's traffic` : "Tight on today's traffic: leave a little earlier"}</span></div>`;
+    } else lb.hidden = true;
     if (!c.same_as_shortest && c.saved_min >= 0.5) {
       banner.className = "banner";
       banner.innerHTML = `${icon("i-check")}<span>ReRouter saves <b>${fmtMin(c.saved_min)}</b> (${Math.round(c.saved_pct)}%) over the shortest route${c.extra_km > 0.05 ? `, for ${fmtKm(c.extra_km)} more driving` : ""}.</span>`;
@@ -686,6 +852,8 @@
         <div class="risk">Chance of crawling below 25 km/h: <b>${pct(r.congestion_risk)}</b></div>
       </button>`).join("");
     $$(".route").forEach((b) => b.addEventListener("click", () => { S.selected = b.dataset.id; renderPlan(false); }));
+    const onRoute = p.shared_reports?.on_route?.[S.selected] || 0;
+    $("#go-note").textContent = onRoute ? `${onRoute} reported road${onRoute === 1 ? "" : "s"} on this route` : "";
     drawRoutes(fit);
     renderTab();
   }
@@ -962,6 +1130,235 @@
   $("#sheet-handle").addEventListener("click", () => $("#panel").classList.toggle("expanded"));
   $("#about-btn").addEventListener("click", () => $("#about").showModal());
 
+  // ------------------------------------------------------------------ navigate (live GPS or a simulated drive)
+  // Follows the chosen route, shows the next turn and a live ETA, reroutes when the driver leaves the route or a
+  // closure is reported ahead, and on arrival logs predicted vs actual time so retraining can learn from it.
+  const NAV = { active: false };
+  const navLayer = L.layerGroup().addTo(map);
+  const meters = (a, b) => map.distance(a, b);
+
+  function navGeometry(route) {
+    const total = route.minutes * 60;
+    const raw = route.segments.map((s) => s.m / Math.max(1, s.kmh / 3.6));
+    const k = total / (raw.reduce((a, b) => a + b, 0) || 1); // segment times scaled to the route's (calibrated) total
+    const pts = [], cumM = [], cumS = [], segAt = [], segPace = [];
+    let m = 0, sec = 0;
+    route.segments.forEach((s, i) => {
+      const segSec = raw[i] * k;
+      const coords = pts.length ? s.coords.slice(1) : s.coords;
+      let prev = pts.length ? pts[pts.length - 1] : null;
+      const segLen = s.coords.reduce((a, c, j) => (j ? a + meters(s.coords[j - 1], c) : 0), 0) || 1;
+      segPace.push(segSec / segLen);
+      for (const c of coords) {
+        if (prev) { const d = meters(prev, c); m += d; sec += segSec * (d / segLen); }
+        pts.push(c); cumM.push(m); cumS.push(sec); segAt.push(i);
+        prev = c;
+      }
+    });
+    const steps = route.steps.map((st) => ({ ...st, at: project([st.lat, st.lon], pts, cumM, 0, pts.length - 1).along }));
+    return { pts, cumM, cumS, segAt, segPace, steps, totalM: m, totalS: sec };
+  }
+
+  function project(p, pts, cumM, from, to) {
+    let best = { d: Infinity, along: 0, i: 0 };
+    const P = map.options.crs.project(L.latLng(p));
+    for (let i = Math.max(1, from); i <= to && i < pts.length; i++) {
+      const A = map.options.crs.project(L.latLng(pts[i - 1])), B = map.options.crs.project(L.latLng(pts[i]));
+      const dx = B.x - A.x, dy = B.y - A.y;
+      const len2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((P.x - A.x) * dx + (P.y - A.y) * dy) / len2));
+      const q = map.options.crs.unproject(L.point(A.x + t * dx, A.y + t * dy));
+      const d = meters(p, q);
+      if (d < best.d) best = { d, along: cumM[i - 1] + t * (cumM[i] - cumM[i - 1]), i, ll: [q.lat, q.lng] };
+    }
+    return best;
+  }
+
+  function pointAt(geo, along) {
+    let i = 1;
+    while (i < geo.pts.length - 1 && geo.cumM[i] < along) i++;
+    const a = geo.pts[i - 1], b = geo.pts[i];
+    const span = geo.cumM[i] - geo.cumM[i - 1] || 1;
+    const t = Math.max(0, Math.min(1, (along - geo.cumM[i - 1]) / span));
+    return { ll: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], i, secs: geo.cumS[i - 1] + t * (geo.cumS[i] - geo.cumS[i - 1]) };
+  }
+
+  function startNav(mode) {
+    const route = S.plan?.routes.find((x) => x.id === S.selected);
+    if (!route) return;
+    if (mode === "gps" && !navigator.geolocation) { toast("This device has no location. Try Simulate drive."); return; }
+    if (mode === "gps" && !window.isSecureContext) { toast("Live GPS needs the app on https or localhost. Simulate drive works anywhere."); return; }
+    const c = conditions();
+    Object.assign(NAV, {
+      active: true, mode, route, geo: navGeometry(route), along: 0, lastI: 0, off: 0, rerouted: 0, arrived: false,
+      started: Date.now(), simClock: 0, speedup: NAV.speedup || 30, predictedMin: route.minutes, prevElapsed: 0,
+      cond: { hour: c.hour, day: c.day, weather: c.weather, vehicle: c.vehicle },
+      noise: route.segments.map(() => 0.85 + Math.random() * 0.4), // a simulated driver is never exactly on the forecast
+      km: route.km, segs: route.segments.map((s) => s.seg),
+    });
+    document.body.classList.add("navigating");
+    $("#navbar").hidden = false;
+    $("#nav-arrived").hidden = true;
+    $("#nav-live").hidden = false;
+    $("#nav-speed").hidden = mode !== "sim";
+    $("#nav-mode").textContent = mode === "sim" ? "Simulated drive" : "Live GPS";
+    syncSpeedUI();
+    navLayer.clearLayers();
+    NAV.marker = L.marker(NAV.geo.pts[0], { icon: L.divIcon({ className: "", html: '<div class="nav-dot"><i></i></div>', iconSize: [26, 26], iconAnchor: [13, 13] }), pane: "incidents", keyboard: false }).addTo(navLayer);
+    map.flyTo(NAV.geo.pts[0], 16, { duration: 0.8 });
+    if (mode === "sim") { NAV.lastTick = performance.now(); NAV.timer = setInterval(simTick, 200); }
+    else {
+      NAV.watch = navigator.geolocation.watchPosition(gpsFix, (err) => {
+        toast(err.code === 1 ? "Location permission was refused. Simulate drive works without it." : "Can't get a GPS fix yet.");
+        if (err.code === 1) endNav();
+      }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+    }
+    renderNav();
+  }
+
+  function simTick() {
+    const now = performance.now();
+    const dt = Math.min(1, (now - NAV.lastTick) / 1000) * NAV.speedup; // simulated seconds this tick
+    NAV.lastTick = now;
+    const g = NAV.geo;
+    let left = dt, guard = 0;
+    while (left > 1e-6 && NAV.along < g.totalM && guard++ < 400) { // each piece of road at its own predicted speed
+      const here = pointAt(g, NAV.along);
+      const seg = g.segAt[here.i];
+      const pace = g.segPace[seg] * NAV.noise[seg]; // seconds per metre
+      const step = Math.min(left / pace, Math.max(0.5, g.cumM[here.i] - NAV.along));
+      NAV.along = Math.min(g.totalM, NAV.along + step);
+      NAV.simClock += step * pace;
+      left -= step * pace;
+    }
+    moveTo(pointAt(g, NAV.along).ll);
+  }
+
+  function gpsFix(pos) {
+    const p = [pos.coords.latitude, pos.coords.longitude];
+    const g = NAV.geo;
+    const pr = project(p, g.pts, g.cumM, NAV.lastI - 3, NAV.lastI + 120);
+    const pr2 = pr.d > 40 ? project(p, g.pts, g.cumM, 1, g.pts.length - 1) : pr;
+    if (pr2.d > 45 + (pos.coords.accuracy || 0) / 2) {
+      NAV.off += 1;
+      moveTo(p, true);
+      if (NAV.off >= 3) reroute(p, "You left the route. Finding a new one.");
+      return;
+    }
+    NAV.off = 0;
+    NAV.lastI = pr2.i;
+    NAV.along = Math.max(NAV.along - 30, pr2.along);
+    moveTo(pr2.ll);
+  }
+
+  function moveTo(ll, raw) {
+    if (!NAV.active) return;
+    NAV.marker.setLatLng(ll);
+    if (!map.getBounds().pad(-0.25).contains(ll)) map.panTo(ll, { animate: true, duration: 0.5 });
+    if (!raw && NAV.along >= NAV.geo.totalM - 20) return arrive();
+    renderNav();
+  }
+
+  function elapsedMin() {
+    return NAV.prevElapsed + (NAV.mode === "sim" ? NAV.simClock / 60 : (Date.now() - NAV.started) / 60000);
+  }
+
+  function renderNav() {
+    const g = NAV.geo;
+    const next = g.steps.find((s) => s.at > NAV.along + 8) || g.steps[g.steps.length - 1];
+    const here = pointAt(g, NAV.along);
+    const leftMin = Math.max(0, (g.totalS - here.secs) / 60);
+    const w = when();
+    const arr = Math.round(w.hour * 60 + w.minute + elapsedMin() + leftMin);
+    $("#nav-turn").innerHTML = icon(TURN_ICON[next.kind] || "i-t-straight");
+    $("#nav-dist").textContent = next.kind === "arrive" ? fmtM(Math.max(0, g.totalM - NAV.along)) : fmtM(Math.max(0, next.at - NAV.along));
+    $("#nav-text").textContent = next.text;
+    $("#nav-eta").textContent = fmtMin(leftMin);
+    $("#nav-arrive").textContent = `Arrive ${fmtClock(Math.floor((arr % 1440) / 60), arr % 60)}`;
+    $("#nav-left").textContent = fmtKm(Math.max(0, g.totalM - NAV.along) / 1000);
+    const seg = NAV.route.segments[g.segAt[here.i]];
+    $("#nav-road").textContent = seg ? `${seg.name || "Unnamed road"} · ${{ Low: "free flow", Medium: "busy", High: "heavy traffic" }[seg.level]}` : "";
+  }
+
+  async function reroute(p, msg) {
+    if (NAV.rerouting) return;
+    NAV.rerouting = true;
+    toast(msg);
+    NAV.prevElapsed = elapsedMin();
+    S.from = { name: "Current position", lat: p[0], lon: p[1] };
+    setInput("from"); placeMarker("from");
+    S.selected = "fastest";
+    await planTrip();
+    NAV.rerouting = false;
+    const route = S.plan?.routes.find((x) => x.id === "fastest");
+    if (!route || !NAV.active) return;
+    NAV.rerouted += 1;
+    NAV.predictedMin = NAV.prevElapsed + route.minutes; // the forecast made at this point of the trip
+    NAV.route = route; NAV.geo = navGeometry(route); NAV.along = 0; NAV.lastI = 0; NAV.off = 0; NAV.simClock = 0; NAV.started = Date.now();
+    NAV.noise = route.segments.map(() => 0.85 + Math.random() * 0.4);
+    NAV.km += route.km; NAV.segs.push(...route.segments.map((s) => s.seg));
+    renderNav();
+  }
+
+  function navReportsChanged(fresh) {
+    const here = pointAt(NAV.geo, NAV.along);
+    const ahead = new Set(NAV.route.segments.slice(NAV.geo.segAt[here.i] + 1).map((s) => s.seg));
+    const hit = fresh.find(([seg, kind]) => kind === "closed" && ahead.has(seg));
+    if (hit) reroute(here.ll, "A road ahead was just reported closed. Rerouting.");
+    else if (fresh.some(([seg]) => ahead.has(seg))) toast("Heavy traffic reported ahead on your route.");
+  }
+
+  async function arrive() {
+    if (NAV.arrived) return;
+    NAV.arrived = true;
+    stopNavTimers();
+    const actual = Math.max(0.5, elapsedMin());
+    const predicted = Math.max(0.5, NAV.predictedMin);
+    $("#nav-live").hidden = true;
+    $("#nav-arrived").hidden = false;
+    const diff = Math.round(actual - predicted);
+    $("#nav-arrived-text").innerHTML = `<b>You've arrived at ${esc(S.to?.name || "your destination")}.</b>
+      <span>The trip took ${fmtMin(actual)}; ReRouter predicted ${fmtMin(predicted)}${Math.abs(diff) >= 1 ? ` (${Math.abs(diff)} min ${diff > 0 ? "slower" : "quicker"})` : ""}.</span>`;
+    try {
+      await api("trips", { ...NAV.cond, origin: { lat: NAV.geo.pts[0][0], lon: NAV.geo.pts[0][1] }, destination: { lat: S.to.lat, lon: S.to.lon },
+        predicted_min: +predicted.toFixed(2), actual_min: +actual.toFixed(2), km: +NAV.km.toFixed(2), source: NAV.mode === "sim" ? "simulated" : "gps",
+        segs: NAV.segs.slice(0, 5000) });
+      $("#nav-arrived-note").textContent = NAV.mode === "sim"
+        ? "Logged as a simulated trip. Retraining skips these unless asked to include them."
+        : "Logged. Real trips like this one are how ReRouter's forecasts get more accurate.";
+    } catch (_) { $("#nav-arrived-note").textContent = "The trip couldn't be logged (server not reachable)."; }
+  }
+
+  function stopNavTimers() {
+    clearInterval(NAV.timer); NAV.timer = null;
+    if (NAV.watch != null) navigator.geolocation.clearWatch(NAV.watch);
+    NAV.watch = null;
+  }
+
+  function endNav() {
+    stopNavTimers();
+    NAV.active = false;
+    navLayer.clearLayers();
+    document.body.classList.remove("navigating");
+    $("#navbar").hidden = true;
+    if (S.plan) drawRoutes(true);
+  }
+
+  function syncSpeedUI() { $$("#nav-speed button").forEach((b) => b.classList.toggle("on", +b.dataset.x === NAV.speedup)); }
+  $$("#nav-speed button").forEach((b) => b.addEventListener("click", () => { NAV.speedup = +b.dataset.x; syncSpeedUI(); }));
+  $("#nav-start").addEventListener("click", () => startNav("gps"));
+  $("#nav-sim").addEventListener("click", () => startNav("sim"));
+  $("#nav-end").addEventListener("click", endNav);
+  $("#nav-done").addEventListener("click", endNav);
+  $("#nav-report").addEventListener("click", async () => {
+    // report the road the driver is on right now, like a one-tap "jam here" button
+    const seg = NAV.route.segments[NAV.geo.segAt[pointAt(NAV.geo, NAV.along).i]];
+    if (!seg) return;
+    try { await api("reports", { seg: seg.seg, kind: "jam", client: CLIENT }); toast(`Jam reported on ${seg.name || "this road"}. Thanks.`); pollReports(true); }
+    catch (e) { toast(e.status === 429 ? "You've sent a lot of reports. Try again later." : e.message); }
+  });
+
+
   // ------------------------------------------------------------------ URL state
   const enc = (p) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)},${p.name}`;
   function dec(s) {
@@ -974,7 +1371,7 @@
     const q = new URLSearchParams();
     if (S.from) q.set("from", enc(S.from));
     if (S.to) q.set("to", enc(S.to));
-    if (S.time.mode === "at") q.set("t", `${S.time.day}-${String(S.time.hour).padStart(2, "0")}${String(S.time.minute).padStart(2, "0")}`);
+    if (S.time.mode !== "now") q.set(S.time.mode === "arrive" ? "arrive" : "t", `${S.time.day}-${String(S.time.hour).padStart(2, "0")}${String(S.time.minute).padStart(2, "0")}`);
     if (S.weatherSource === "manual") q.set("w", S.weather);
     if (S.vehicle !== "Car") q.set("v", S.vehicle);
     if (S.seed !== 1) q.set("day", S.seed);
@@ -987,9 +1384,9 @@
     const q = new URLSearchParams(location.search);
     S.from = dec(q.get("from"));
     S.to = dec(q.get("to"));
-    const t = q.get("t");
+    const t = q.get("t") || q.get("arrive");
     if (t && /^\d-\d{4}$/.test(t)) {
-      S.time = { mode: "at", day: +t[0] % 7, hour: Math.min(23, +t.slice(2, 4)), minute: Math.min(59, +t.slice(4, 6)) };
+      S.time = { mode: q.get("arrive") ? "arrive" : "at", day: +t[0] % 7, hour: Math.min(23, +t.slice(2, 4)), minute: Math.min(59, +t.slice(4, 6)) };
       S._timeTouched = true;
     }
     const w = q.get("w");
@@ -1045,7 +1442,9 @@
 
     try { await loadMainRoads(); } catch (_) { /* map still works without the layer */ }
     await ensureIncidentMids();
+    await pollReports();
     drawIncidents();
+    setInterval(() => { if (!document.hidden) pollReports(); }, 15000);
     lastCondKey = "";
     conditionsChanged();
     if (!S.from && window.innerWidth > 860) inputs.from.focus();
@@ -1058,6 +1457,10 @@
     const key = JSON.stringify(conditions());
     if (key !== lastCondKey) conditionsChanged();
   }, 60000);
+
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+    navigator.serviceWorker.register("/sw.js").catch(() => { /* the app works without it */ });
+  }
 
   start();
 })();
