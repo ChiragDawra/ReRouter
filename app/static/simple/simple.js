@@ -129,6 +129,9 @@
       origin: { lat: state.from.lat, lon: state.from.lon }, destination: { lat: state.to.lat, lon: state.to.lon },
       day: +$("#day").value, hour, minute, weather: $("#weather").value, vehicle: $("#vehicle").value, seed: 1,
     };
+    state.body = body;
+    $("#ext").textContent = "";
+    extLayer.clearLayers();
     $("#go").disabled = true;
     $("#go").textContent = "Finding…";
     try {
@@ -149,6 +152,22 @@
     }
   }
   $("#go").addEventListener("click", findRoute);
+
+  // Ask the OSRM routing service for the same trip and time its route on our traffic model.
+  const extLayer = L.layerGroup().addTo(map);
+  $("#ext-go").addEventListener("click", async () => {
+    if (!state.body) return;
+    $("#ext").textContent = "Asking OSRM…";
+    extLayer.clearLayers();
+    try {
+      const c = await api("external", { ...state.body, provider: "osrm", now: false });
+      if (!c.available) { $("#ext").textContent = c.reason || "OSRM is not available right now."; return; }
+      L.polyline(c.theirs.coords, { color: "#c2410c", weight: 4, dashArray: "8 8" }).addTo(extLayer);
+      $("#ext").textContent = c.summary.join(" ");
+    } catch (err) {
+      $("#ext").textContent = err.message;
+    }
+  });
 
   function draw(plan, hour, minute) {
     layer.clearLayers();
