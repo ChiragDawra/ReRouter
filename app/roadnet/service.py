@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from . import external as X
+from .calibration import Calibration
 from . import router as R
 from .graph import RoadGraph
 from .osm import load_network_file
@@ -63,6 +64,7 @@ class Planner:
         self._build_search()
         self._dep_cache: dict = {}
         self._len_csr = None
+        self.calibration = Calibration()
         cfg = REGIONS.get(net["region"].get("key", ""), {})
         self.region = {**cfg, **net["region"]}
         self.landmarks = self._resolve_landmarks(self.region.get("landmarks", []))
@@ -169,6 +171,7 @@ class Planner:
                       "recall": r["final_clf"]["recall"], "f1": r["final_clf"]["f1"],
                       "base_speed": self.traffic.base_speed,
                       "factors": {w: self.traffic.factor_table(w) for w in WEATHERS}},
+            "calibration": self.calibration.summary(),
         }
 
     def weather(self):
@@ -185,6 +188,9 @@ class Planner:
         vehicle = VEHICLES.get(p.get("vehicle", "Car"), "Car")
         snap = self.traffic.snapshot(p["hour"], p["weather"], vehicle, p["seed"], p.get("incidents"))
         secs = self.traffic.edge_seconds(snap["speed"])
+        k = self.calibration.factor(p["hour"])  # learned from finished trips (1.0 until retrained)
+        if k != 1.0:
+            secs = secs * k
         open_edge = snap["open"][self.g.e_seg]
         return vehicle, snap, secs, open_edge
 
@@ -304,7 +310,8 @@ class Planner:
                 path, cost = R.scipy_path(g, secs, o["node"], d["node"])
                 curve.append(cost / 60 if path else None)
             self._dep_cache[key] = curve
-        curve = self._dep_cache[key]
+        curve = [c * self.calibration.factor(h) if c is not None else None
+                 for h, c in enumerate(self._dep_cache[key])]
         h0 = p["hour"]
         window = [(h0 + dh) % 24 for dh in range(-p.get("before", 1), p.get("after", 3) + 1)]
         options = sorted(({"hour": h, "minutes": curve[h]} for h in window if curve[h] is not None),
@@ -484,6 +491,13 @@ class Planner:
         if m["fair"]:
             lines.append(f"Both use the same roads for {c['same_roads_share'] * 100:.0f}% of ReRouter's route.")
         return lines
+
+    def segment_point(self, seg: int):
+        """Midpoint and name of a road segment, for a report's pin."""
+        g = self.g
+        u, v = int(g.seg_u[seg]), int(g.seg_v[seg])
+        return {"lat": round(float(g.lat[u] + g.lat[v]) / 2, 6), "lon": round(float(g.lon[u] + g.lon[v]) / 2, 6),
+                "road": g.seg_name_str(seg) or ""}
 
     # ------------------------------------------------------------ map layers
     def main_geometry(self):

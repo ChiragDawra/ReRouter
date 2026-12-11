@@ -5,6 +5,7 @@ from __future__ import annotations
 from flask import Blueprint, jsonify, request
 
 from roadnet.service import NetworkMissing, get_planner
+from roadnet.store import REPORT_TTL, get_store
 from roadnet.traffic import WEATHERS
 
 bp = Blueprint("v2", __name__, url_prefix="/api/v2")
@@ -69,6 +70,8 @@ def _conditions(b):
             clean[str(int(k))] = v
         except ValueError:
             raise BadRequest("incident keys must be segment ids")
+    if b.get("shared_reports", True):
+        clean = {**get_store().live_incidents(), **clean}   # drivers' live reports, then this request's own
     return {
         "hour": _num(b, "hour", 9, 0, 23, int), "minute": _num(b, "minute", 0, 0, 59, int),
         "day": _num(b, "day", 2, 0, 6, int), "weather": weather, "vehicle": vehicle,
@@ -110,7 +113,15 @@ def nearest():
 
 @bp.post("/plan")
 def plan():
-    return jsonify(get_planner().plan(_trip(_body())))
+    t = _trip(_body())
+    out = get_planner().plan(t)
+    live = get_store().live_incidents()
+    out["shared_reports"] = {
+        "live": len(live),
+        "on_route": {r["id"]: sum(1 for s in r.get("segments", []) if str(s.get("seg")) in live)
+                     for r in out.get("routes", [])},
+    }
+    return jsonify(out)
 
 
 @bp.post("/departure")
@@ -163,3 +174,70 @@ def segment(seg):
     if not 0 <= seg < pl.g.n_seg:
         raise BadRequest("unknown segment")
     return jsonify(pl.segment(seg, _conditions(_body())))
+
+
+# ---------------------------------------------------------------- shared live reports
+@bp.get("/reports")
+def reports():
+    st = get_store()
+    return jsonify({"reports": st.live_reports(), "version": st.version})
+
+
+@bp.post("/reports")
+def add_report():
+    b = _body()
+    pl = get_planner()
+    seg = _num(b, "seg", None, 0, pl.g.n_seg - 1, int)
+    kind = b.get("kind")
+    if kind not in REPORT_TTL:
+        raise BadRequest(f"'kind' must be one of {sorted(REPORT_TTL)}")
+    client = str(b.get("client", ""))[:64] or request.remote_addr or ""
+    try:
+        r = get_store().add_report(seg, kind, client=client, **pl.segment_point(seg))
+    except PermissionError as err:
+        return jsonify({"error": str(err)}), 429
+    return jsonify(r), 200 if r["merged"] else 201
+
+
+@bp.post("/reports/<int:rid>/clear")
+def clear_report(rid):
+    if not get_store().clear_report(rid):
+        return jsonify({"error": "No live report with that id"}), 404
+    return jsonify({"cleared": rid})
+
+
+# ---------------------------------------------------------------- learning from finished trips
+TRIP_SOURCES = ("gps", "simulated", "manual")
+
+
+@bp.post("/trips")
+def add_trip():
+    b = _body()
+    source = b.get("source", "gps")
+    if source not in TRIP_SOURCES:
+        raise BadRequest(f"'source' must be one of {TRIP_SOURCES}")
+    c = _conditions({**b, "shared_reports": False})
+    predicted = _num(b, "predicted_min", None, 0.5, 600)
+    actual = _num(b, "actual_min", None, 0.5, 600)
+    if not 0.2 <= actual / predicted <= 5:
+        raise BadRequest("actual_min is too far from predicted_min to be the same trip")
+    segs = b.get("segs") or []
+    if not isinstance(segs, list) or len(segs) > 5000:
+        raise BadRequest("'segs' must be a list of segment ids")
+    tid = get_store().add_trip(predicted_min=predicted, actual_min=actual, hour=c["hour"], day=c["day"],
+                               weather=c["weather"], vehicle=c["vehicle"], km=b.get("km"), source=source,
+                               segs=[int(x) for x in segs[:5000] if str(x).isdigit()])
+    return jsonify({"id": tid}), 201
+
+
+@bp.get("/model")
+def model():
+    pl = get_planner()
+    info = pl.info()
+    st = get_store()
+    trips = st.trips(limit=100000)
+    by_source = {}
+    for t in trips:
+        by_source[t["source"]] = by_source.get(t["source"], 0) + 1
+    return jsonify({"ce2": info["model"], "calibration": pl.calibration.summary(),
+                    "trips": {"total": len(trips), "by_source": by_source}})
