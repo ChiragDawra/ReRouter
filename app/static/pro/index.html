@@ -127,6 +127,20 @@
       <div class="banner" id="banner"></div>
       <div class="routes" id="routes" role="list"></div>
 
+      <section class="ext" id="ext" aria-live="polite">
+        <div class="ext-head">
+          <div>
+            <div class="ext-title">Compare with live maps</div>
+            <div class="ext-sub" id="ext-sub">Ask a real routing service for the same trip.</div>
+          </div>
+          <div class="ext-actions">
+            <select id="ext-provider" aria-label="Map service"></select>
+            <button class="btn" id="ext-go">Compare</button>
+          </div>
+        </div>
+        <div class="ext-body" id="ext-body" hidden></div>
+      </section>
+
       <nav class="tabs" role="tablist">
         <button class="tab active" data-tab="steps" role="tab" aria-selected="true">Steps</button>
         <button class="tab" data-tab="leave" role="tab" aria-selected="false">When to leave</button>

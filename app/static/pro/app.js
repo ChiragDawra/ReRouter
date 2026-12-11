@@ -591,10 +591,12 @@
 
   // ------------------------------------------------------------------ planning
   const routeLayer = L.layerGroup().addTo(map);
+  const extLayer = L.layerGroup().addTo(map);
   let searchAnim = null;
 
   function clearPlan() {
     S.plan = null;
+    resetExternal();
     routeLayer.clearLayers();
     clearSearchAnim();
     $("#results").hidden = true;
@@ -628,6 +630,7 @@
     if (seq !== S.planSeq) return;
     if (plan.error) { routeLayer.clearLayers(); showError(plan.error); return; }
     S.plan = plan;
+    resetExternal();
     S.depart = null;
     S.explain = null;
     if (!plan.routes.find((r) => r.id === S.selected)) S.selected = "fastest";
@@ -686,6 +689,72 @@
     drawRoutes(fit);
     renderTab();
   }
+
+  // ------------------------------------------------------------------ outside router comparison
+  async function loadProviders() {
+    let p;
+    try { p = await api("external/providers"); } catch (_) { $("#ext").hidden = true; return; }
+    S.providers = p;
+    const sel = $("#ext-provider");
+    sel.innerHTML = ["osrm", "tomtom"].map((k) =>
+      `<option value="${k}"${k === p.default ? " selected" : ""}>${k === "osrm" ? "OSRM" : "TomTom"}${p[k].ready ? "" : " (needs key)"}</option>`).join("");
+  }
+
+  function resetExternal() {
+    S.ext = null;
+    extLayer.clearLayers();
+    const body = $("#ext-body");
+    if (body) { body.hidden = true; body.innerHTML = ""; }
+    const sub = $("#ext-sub");
+    if (sub) sub.textContent = "Ask a real routing service for the same trip.";
+  }
+
+  async function compareExternal() {
+    if (!S.plan) return;
+    const provider = $("#ext-provider").value || "auto";
+    const body = $("#ext-body");
+    const seq = S.planSeq;
+    body.hidden = false;
+    body.innerHTML = '<div class="skeleton" style="height:60px"></div>';
+    $("#ext-go").disabled = true;
+    let c;
+    try { c = await api("external", tripBody({ provider, now: S.time.mode === "now" })); } catch (e) {
+      c = { available: false, reason: e.message };
+    } finally { $("#ext-go").disabled = false; }
+    if (seq !== S.planSeq) return;
+    S.ext = c;
+    renderExternal();
+  }
+
+  function renderExternal() {
+    const c = S.ext, body = $("#ext-body");
+    extLayer.clearLayers();
+    if (!c) return;
+    body.hidden = false;
+    if (!c.available) {
+      $("#ext-sub").textContent = c.label ? `${c.label} is not available right now.` : "Not available right now.";
+      body.innerHTML = c.setup
+        ? `<p class="ext-note">TomTom compares against real traffic, and needs a free TomTom developer key. Create one, then start the server with <b>TOMTOM_API_KEY</b> set. OSRM works without a key.</p>`
+        : `<p class="ext-note">${esc(c.reason || "The service did not answer.")} Your ReRouter routes still work from the downloaded map.</p>`;
+      return;
+    }
+    const t = c.theirs, m = c.on_our_model, r = c.rerouter;
+    $("#ext-sub").textContent = c.about;
+    body.innerHTML = `
+      <div class="ext-nums">
+        <div class="ext-num theirs"><b>${fmtMin(t.minutes)}</b><span>${esc(c.traffic_aware ? `${c.label}, its traffic` : `${c.label}, empty roads`)}</span></div>
+        <div class="ext-num"><b>${m.minutes == null ? "n/a" : fmtMin(m.minutes)}</b><span>Its route, our traffic</span></div>
+        <div class="ext-num"><b>${r.minutes == null ? "n/a" : fmtMin(r.minutes)}</b><span>ReRouter's pick</span></div>
+      </div>
+      <ul class="ext-lines">${c.summary.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+      <div class="ext-legend"><i></i>${esc(c.label)} route on the map · ${fmtKm(t.km)}</div>`;
+    L.polyline(t.coords, { renderer: altRenderer, color: "#ffffff", weight: 8, opacity: 0.9, interactive: false }).addTo(extLayer);
+    L.polyline(t.coords, { renderer: altRenderer, color: "#7a3fd1", weight: 4, opacity: 0.95, dashArray: "8 8" })
+      .bindTooltip(`${esc(c.label)}: ${fmtMin(t.minutes)}`, { sticky: true }).addTo(extLayer);
+  }
+
+  $("#ext-go").addEventListener("click", compareExternal);
+  loadProviders();
 
   function drawRoutes(fit) {
     routeLayer.clearLayers();
