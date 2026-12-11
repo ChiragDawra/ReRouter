@@ -18,6 +18,7 @@ import json
 import math
 import re
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
@@ -30,9 +31,11 @@ from scipy.sparse.csgraph import connected_components
 
 OVERPASS_URLS = [
     "https://overpass-api.de/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
 ]
-USER_AGENT = "ReRouter-student-project/1.0 (route planner, one-off download)"
+USER_AGENT = "ReRouter-student-project/1.1 (university route planner; one-off download)"
 
 ROAD_CLASSES = [
     "motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link",
@@ -57,26 +60,109 @@ POI_FILTERS = [
 
 
 # ---------------------------------------------------------------------------- download
-def overpass_query(query: str, timeout: int = 300) -> dict:
-    """POST a query to Overpass, trying each mirror in turn."""
+class OverpassError(RuntimeError):
+    pass
+
+
+def _describe(status, body: bytes) -> str:
+    text = body[:300].decode("utf-8", "replace")
+    text = re.sub(r"<[^>]+>", " ", text)          # Overpass errors come back as HTML
+    return f"HTTP {status}: {' '.join(text.split())[:200] or '(empty body)'}"
+
+
+def overpass_query(query: str, timeout: int = 200, urls=None, attempts: int = 3, log=print,
+                   sleep=time.sleep) -> dict:
+    """POST a query to Overpass, trying each mirror with backoff. Raises OverpassError with what
+    every mirror answered, so a failure can be read and fixed."""
     data = urllib.parse.urlencode({"data": query}).encode()
-    last_err = None
-    for url in OVERPASS_URLS:
-        for attempt in range(2):
+    headers = {"User-Agent": USER_AGENT, "Accept": "application/json",
+               "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"}
+    tried = []
+    for url in urls or OVERPASS_URLS:
+        host = urllib.parse.urlparse(url).netloc
+        for attempt in range(attempts):
+            status, body = None, b""
             try:
-                req = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT})
+                req = urllib.request.Request(url, data=data, headers=headers, method="POST")
                 with urllib.request.urlopen(req, timeout=timeout) as resp:
-                    return json.loads(resp.read().decode("utf-8"))
-            except Exception as err:  # network error, 429 or 504 from a busy server
-                last_err = err
-                time.sleep(5 * (attempt + 1))
-    raise RuntimeError(f"Overpass download failed on every mirror: {last_err}")
+                    status, body = resp.status, resp.read()
+            except urllib.error.HTTPError as err:          # 400 bad query, 429 busy, 504 timeout
+                status, body = err.code, err.read() or b""
+            except Exception as err:                       # offline, DNS, TLS, timeout
+                why = f"{type(err).__name__}: {err}"
+                tried.append(f"{host}: {why}")
+                log(f"    {host} attempt {attempt + 1}: {why}")
+                sleep(5 * (attempt + 1))
+                continue
+            if body[:2] == b"\x1f\x8b":
+                body = gzip.decompress(body)
+            if status == 200:
+                try:
+                    out = json.loads(body.decode("utf-8"))
+                    if "elements" in out:
+                        if out.get("remark") and "error" in out["remark"].lower():
+                            raise ValueError(out["remark"])
+                        return out
+                except ValueError:
+                    pass
+            why = _describe(status, body)
+            tried.append(f"{host}: {why}")
+            log(f"    {host} attempt {attempt + 1}: {why}")
+            if status == 400:
+                break                                       # the query itself is wrong here; next mirror
+            sleep(10 * 2 ** attempt if status in (429, 503, 504) else 5 * (attempt + 1))
+    raise OverpassError("Overpass download failed on every mirror:\n  " + "\n  ".join(tried[-8:]))
+
+
+def split_bbox(bbox, max_deg: float = 0.12):
+    """Cut a (south, west, north, east) box into tiles no bigger than max_deg on a side."""
+    s, w, n, e = bbox
+    rows = max(1, math.ceil((n - s) / max_deg))
+    cols = max(1, math.ceil((e - w) / max_deg))
+    dy, dx = (n - s) / rows, (e - w) / cols
+    return [(round(s + i * dy, 6), round(w + j * dx, 6), round(s + (i + 1) * dy, 6), round(w + (j + 1) * dx, 6))
+            for i in range(rows) for j in range(cols)]
+
+
+def merge_overpass(parts) -> dict:
+    """Merge Overpass results from several tiles, keeping each element once (ways crossing tiles repeat)."""
+    seen, elements = set(), []
+    for part in parts:
+        for el in part.get("elements", []):
+            key = (el.get("type"), el.get("id"))
+            if key not in seen:
+                seen.add(key)
+                elements.append(el)
+    return {"version": 0.6, "generator": "ReRouter tile merge", "elements": elements}
+
+
+def download_tiled(make_query, bbox, cache_dir: Path | None = None, label: str = "tile", max_deg: float = 0.12,
+                   log=print, **kw) -> dict:
+    """Run make_query(tile_bbox) for every tile, caching each finished tile so a rerun resumes."""
+    tiles = split_bbox(bbox, max_deg)
+    parts = []
+    for i, tile in enumerate(tiles, 1):
+        cached = cache_dir / f"{label}_{'_'.join(f'{v:.4f}' for v in tile)}.json.gz" if cache_dir else None
+        if cached and cached.exists():
+            with gzip.open(cached, "rt", encoding="utf-8") as f:
+                parts.append(json.load(f))
+            log(f"  {label} {i}/{len(tiles)}: from cache")
+            continue
+        t = time.time()
+        part = overpass_query(make_query(tile), log=log, **kw)
+        log(f"  {label} {i}/{len(tiles)}: {len(part.get('elements', [])):,} elements in {time.time() - t:.0f}s")
+        if cached:
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            with gzip.open(cached, "wt", encoding="utf-8") as f:
+                json.dump(part, f)
+        parts.append(part)
+    return merge_overpass(parts)
 
 
 def roads_query(bbox) -> str:
     s, w, n, e = bbox
     classes = "|".join(ROAD_CLASSES)
-    return (f'[out:json][timeout:300][maxsize:1073741824];'
+    return (f'[out:json][timeout:180];'
             f'way["highway"~"^({classes})$"]["area"!="yes"]'
             f'["access"!~"^(private|no)$"]["motor_vehicle"!~"^(private|no)$"]({s},{w},{n},{e});'
             f'out body geom qt;')
