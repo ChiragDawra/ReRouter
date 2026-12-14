@@ -82,9 +82,18 @@ def install(app):
             METRICS.observe(_endpoint(), resp.status_code, secs)
             log.info("%s %s %s %.0fms", request.method, request.path, resp.status_code, secs * 1000)
             resp.headers["Server-Timing"] = f"app;dur={secs * 1000:.1f}"
+        # Pages, scripts and styles: the browser must check for a newer copy every time (a cheap 304
+        # when nothing changed). Without this, browsers guess a freshness time from Last-Modified and
+        # can keep showing an old version of the app for hours after a git pull.
+        if "Cache-Control" not in resp.headers and resp.mimetype in _NO_STORE_GUESS:
+            resp.headers["Cache-Control"] = "no-cache"
         return resp
 
     app.register_blueprint(bp)
+
+
+_NO_STORE_GUESS = {"text/html", "text/javascript", "application/javascript", "text/css",
+                   "application/manifest+json"}
 
 
 def _state():
