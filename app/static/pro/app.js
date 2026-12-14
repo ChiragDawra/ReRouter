@@ -464,7 +464,7 @@
     }
     sug.innerHTML = items.map((it, i) => `
       <div class="sg-item${it.action ? " action" : ""}${i === sugIndex ? " active" : ""}" role="option" data-i="${i}">
-        <span class="sg-icon">${icon(it.action === "trip" ? "i-clock" : it.action ? "i-locate" : catIcon(it.cat || ""), "ic sm")}</span>
+        <span class="sg-icon">${icon(it.action === "trip" ? "i-clock" : it.action === "online" ? "i-search" : it.action ? "i-locate" : catIcon(it.cat || ""), "ic sm")}</span>
         <span><div class="sg-name">${it.action ? esc(it.name) : highlight(it.name, q)}</div>
         <div class="sg-meta">${esc([it.label, it.area].filter(Boolean).join(" · "))}</div></span>
       </div>`).join("");
@@ -487,17 +487,37 @@
     if (q.trim().length < 2) { renderSuggest(defaultSuggestions(), ""); return; }
     try {
       const hits = await api(`search?q=${encodeURIComponent(q)}&limit=8`);
+      if (q.trim().length >= 3) hits.push(onlineRow(q));
       if (sugFor === which && inputs[which].value === q) renderSuggest(hits, q);
     } catch (_) { /* ignore */ }
   }, 140);
 
   function closeSuggest() { sug.hidden = true; sugFor = null; }
 
+  // Online search (OpenStreetMap Nominatim, through our server) runs only when asked: its usage
+  // policy rules out search-as-you-type. Offline results, landmarks and map pins work without it.
+  const onlineRow = (q) => ({ action: "online", q, name: `Search all addresses for “${q.trim()}”`, label: "Online map search: any shop, building or street in the region" });
+  async function searchOnline(which, q) {
+    sug.innerHTML = `<div class="sg-empty">Searching the online map for “${esc(q)}”…</div>`;
+    sug.hidden = false;
+    let res;
+    try { res = await api(`geocode?q=${encodeURIComponent(q)}&limit=8`); } catch (_) { res = { available: false, results: [] }; }
+    if (sugFor !== which) return;
+    if (res.results?.length) return renderSuggest(res.results, q);
+    const why = res.available
+      ? `The online map found nothing called “${esc(q)}” in this region.`
+      : "Online search isn't reachable right now.";
+    renderSuggest(defaultSuggestions().filter((it) => !it.action || it.action === "locate"), "");
+    sug.insertAdjacentHTML("afterbegin", `<div class="sg-empty">${why} Pick a place below, or click the map.</div>`);
+    sug.hidden = false;
+  }
+
   let pickingFor = null;
   async function choose(i) {
     const it = sugItems[i];
     const which = sugFor;
     if (!it || !which) return;
+    if (it.action === "online") return searchOnline(which, it.q);
     closeSuggest();
     inputs[which].blur();
     if (it.action === "locate") return locate(which);
