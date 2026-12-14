@@ -131,7 +131,7 @@
   L.control.zoom({ position: "bottomright" }).addTo(map);
   map.attributionControl.setPrefix(false);
   const canvas = L.canvas({ padding: 0.4, tolerance: 6 });
-  [["basemap", 300], ["traffic", 410], ["routeAlt", 420], ["routeCasing", 425], ["route", 430], ["search", 440], ["incidents", 610]].forEach(([n, z]) => {
+  [["basemap", 300], ["coverage", 405], ["traffic", 410], ["routeAlt", 420], ["routeCasing", 425], ["route", 430], ["search", 440], ["incidents", 610]].forEach(([n, z]) => {
     map.createPane(n).style.zIndex = z;
   });
   const trafficRenderer = L.canvas({ pane: "traffic", padding: 0.4, tolerance: 6 });
@@ -167,6 +167,25 @@
       map.attributionControl.addAttribution("Offline map drawn from OpenStreetMap roads");
       toast("Map tiles are offline, so the roads are drawn from the downloaded network");
     } catch (_) { /* keep going without a basemap */ }
+  }
+
+  // The area the downloaded road file covers: a dashed border, a light shade outside it and
+  // a small label, all under the roads and none of it clickable.
+  function drawCoverage(info) {
+    const bb = (info.region && info.region.bbox) || info.bbox;
+    if (!bb || bb.length !== 4) return;
+    const [s, w, n, e] = bb;
+    const r = L.canvas({ pane: "coverage", padding: 0.5 });
+    const ring = [[s, w], [n, w], [n, e], [s, e]];
+    L.polygon([[[-85, -180], [85, -180], [85, 180], [-85, 180]], ring], {
+      renderer: r, stroke: false, fillColor: "#14181f", fillOpacity: 0.07, interactive: false,
+    }).addTo(map);
+    L.polygon(ring, { renderer: r, color: "#2f6fde", weight: 2, opacity: 0.75, dashArray: "8 6", fill: false, interactive: false }).addTo(map);
+    const km = info.network && info.network.road_km ? ` · ${Math.round(info.network.road_km).toLocaleString()} km of roads` : "";
+    L.marker([n, w], {
+      pane: "coverage", interactive: false, keyboard: false,
+      icon: L.divIcon({ className: "coverage-label", html: `<span>Downloaded road network${km}</span>`, iconSize: null, iconAnchor: [-6, -6] }),
+    }).addTo(map);
   }
 
   // markers
@@ -1493,6 +1512,7 @@
     const [s, w, n, e] = info.bbox;
     map.setMaxBounds(L.latLngBounds([s - 0.3, w - 0.3], [n + 0.3, e + 0.3]));
     map.setView(info.region.center, info.region.zoom || 12);
+    drawCoverage(info);
     $("#about-stats").textContent = `This map: ${info.network.junctions.toLocaleString()} junctions, ${info.network.segments.toLocaleString()} road segments, ${info.network.road_km.toLocaleString()} km, ${info.network.one_way_segments.toLocaleString()} one-way, ${info.network.places.toLocaleString()} named places. Speed model R² ${info.model.r2.toFixed(2)}, congestion classifier recall ${info.model.recall.toFixed(2)}. Downloaded ${info.fetched_at ? new Date(info.fetched_at).toLocaleDateString() : ""}.`;
     renderQuick();
     syncTimeUI();

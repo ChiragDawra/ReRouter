@@ -1,7 +1,7 @@
 // ReRouter service worker: the app opens even with a bad connection.
 // Pages, scripts and map data: network first, the last good copy when offline.
 // Map tiles: cached as they load (up to 400), so areas you've looked at still draw offline.
-const VERSION = "rr-v6";
+const VERSION = "rr-v7";
 // Only files whose names never change are kept up front; the app's own scripts and styles are
 // always fetched fresh while online and kept only as an offline fallback.
 const SHELL = ["/static/vendor/leaflet.css", "/static/vendor/leaflet.js", "/static/vendor/chart.umd.min.js",

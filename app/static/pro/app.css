@@ -347,3 +347,8 @@ body.navigating .panel, body.navigating .scenario, body.navigating .map-tools { 
 
 /* The hidden attribute must win over every display rule above (.setup, buttons, banners). */
 [hidden] { display: none !important; }
+
+/* label on the border of the downloaded road network */
+.coverage-label { pointer-events: none; }
+.coverage-label span { display: inline-block; white-space: nowrap; font: 600 11px/1 system-ui, -apple-system, sans-serif; color: #2f6fde;
+  background: rgba(255,255,255,.88); border: 1px solid rgba(47,111,222,.35); border-radius: 6px; padding: 4px 7px; }
