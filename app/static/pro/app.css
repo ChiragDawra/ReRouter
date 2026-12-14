@@ -342,3 +342,8 @@ body.navigating .panel, body.navigating .scenario, body.navigating .map-tools { 
   .navbar { top: 8px; }
   .nav-dist { font-size: 22px; }
 }
+
+.osm-tiles { filter: saturate(.35) brightness(1.06) contrast(.92); }
+
+/* The hidden attribute must win over every display rule above (.setup, buttons, banners). */
+[hidden] { display: none !important; }

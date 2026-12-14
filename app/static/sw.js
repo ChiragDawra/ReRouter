@@ -1,7 +1,7 @@
 // ReRouter service worker: the app opens even with a bad connection.
 // Pages, scripts and map data: network first, the last good copy when offline.
 // Map tiles: cached as they load (up to 400), so areas you've looked at still draw offline.
-const VERSION = "rr-v3";
+const VERSION = "rr-v4";
 const SHELL = ["/", "/static/pro/app.css?v=2", "/static/pro/app.js?v=2", "/static/vendor/leaflet.css", "/static/vendor/leaflet.js",
   "/static/vendor/chart.umd.min.js", "/static/icons/icon-192.png", "/manifest.webmanifest"];
 const CACHEABLE_API = ["/api/v2/info", "/api/v2/network/main", "/api/v2/network/basemap", "/api/v2/external/providers"];
@@ -44,7 +44,7 @@ self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET") return; // plans, reports and trips always go to the server
   const url = new URL(req.url);
-  if (url.hostname.endsWith("basemaps.cartocdn.com")) { e.respondWith(tile(req)); return; }
+  if (url.hostname.endsWith("tile.openstreetmap.org")) { e.respondWith(tile(req)); return; }
   if (url.origin !== location.origin) return;
   if (url.pathname.startsWith("/api/") && !CACHEABLE_API.includes(url.pathname)) return;
   if (["/metrics", "/healthz", "/ops", "/api/v2/ops"].includes(url.pathname)) return;

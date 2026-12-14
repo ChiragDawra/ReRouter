@@ -138,9 +138,11 @@
   const searchRenderer = L.canvas({ pane: "search", padding: 0.3 });
 
   let tileErrors = 0, tilesFailed = false;
-  const tiles = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
-    subdomains: "abcd", maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+  // OpenStreetMap's own tiles: free, no key. Shown muted (see .osm-tiles in app.css) so routes stand out.
+  // Light use only, per the OSM tile policy; set window.RER_TILE_URL before this script to use another source.
+  const tiles = L.tileLayer(window.RER_TILE_URL || "https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, className: "osm-tiles",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }).addTo(map);
   tiles.on("tileerror", () => {
     tileErrors += 1;
