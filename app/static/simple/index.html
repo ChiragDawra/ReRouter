@@ -8,7 +8,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
   <link rel="stylesheet" href="/static/vendor/leaflet.css">
-  <link rel="stylesheet" href="/static/simple/simple.css?v=2">
+  <link rel="stylesheet" href="/static/simple/simple.css?v=3">
 </head>
 <body>
 <header class="top">
@@ -29,13 +29,14 @@
       <input id="to" list="to-list" placeholder="Type a place or road" autocomplete="off">
       <datalist id="to-list"></datalist>
     </label>
-    <p class="hint">Or click the map: first click sets the start, second sets the destination.</p>
+    <p class="hint">Press Enter to search any address online, or click the map: first click sets the start, second sets the destination.</p>
     <div class="grid2">
       <label class="field">Day<select id="day"></select></label>
       <label class="field">Time<input id="time" type="time" value="09:00" step="900"></label>
       <label class="field">Weather<select id="weather"><option>Clear</option><option>Rain</option><option>Fog</option></select></label>
       <label class="field">Vehicle<select id="vehicle"><option>Car</option><option>Two-wheeler</option><option>Bus</option></select></label>
     </div>
+    <p class="hint" id="weather-note"></p>
     <div class="buttons">
       <button class="btn primary" id="go">Find route</button>
       <button class="btn" id="now">Use current time</button>
@@ -76,6 +77,6 @@
 <footer class="wrap foot"><span id="attr">Road data © OpenStreetMap contributors</span><span>Traffic is simulated from patterns learned in the dataset. <a href="/ops">Status</a> · <a href="/api/docs">API</a></span></footer>
 
 <script src="/static/vendor/leaflet.js"></script>
-<script src="/static/simple/simple.js?v=2"></script>
+<script src="/static/simple/simple.js?v=3"></script>
 </body>
 </html>

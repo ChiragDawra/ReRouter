@@ -80,6 +80,35 @@
       }, 200);
     });
   }
+  // Online search (OpenStreetMap Nominatim, through our server). Runs only on Enter or on
+  // "Find route", never per keystroke, as its usage policy asks.
+  async function resolveOnline(which) {
+    const input = $(`#${which}`);
+    const q = input.value.trim();
+    if (q.length < 3) return false;
+    message(`Searching the online map for “${q}”…`);
+    const r = await api(`geocode?q=${encodeURIComponent(q)}&limit=6`).catch(() => ({ available: false, results: [] }));
+    if (!r.results || !r.results.length) {
+      message(r.available
+        ? `The online map found nothing called “${q}” in this region. Try another name, or click the map.`
+        : "Online search isn't reachable right now. Pick a suggestion from the list, or click the map.");
+      return false;
+    }
+    state.hits[which] = r.results;
+    $(`#${which}-list`).innerHTML = r.results.map((h) =>
+      `<option value="${esc(h.name)}">${esc([h.label, h.area].filter(Boolean).join(", "))}</option>`).join("");
+    const h = r.results[0];
+    input.value = h.name;
+    choose(which, h);
+    message(`Found ${h.name}${h.area ? `, ${h.area}` : ""} on the online map.`);
+    return true;
+  }
+  for (const which of ["from", "to"]) {
+    $(`#${which}`).addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" && !state[which]) { ev.preventDefault(); resolveOnline(which); }
+    });
+  }
+
   function choose(which, hit) {
     state[which] = { name: hit.name, lat: hit.lat, lon: hit.lon };
     setPin(which);
@@ -121,6 +150,9 @@
   }
 
   async function findRoute() {
+    for (const which of ["from", "to"]) {
+      if (!state[which] && $(`#${which}`).value.trim().length >= 3 && !(await resolveOnline(which))) return;
+    }
     if (!state.from || !state.to) {
       message("Pick a start and a destination from the suggestions, or click the map.");
       return;
@@ -277,7 +309,12 @@
     $("#attr").textContent = info.attribution;
     map.setView(info.region.center, info.region.zoom || 12);
     useNow();
-    api("weather").then((w) => { if (w.available) $("#weather").value = w.condition; }).catch(() => {});
+    api("weather").then((w) => {
+      if (!w.available) { $("#weather-note").textContent = "Live weather isn't available, so pick it by hand."; return; }
+      $("#weather").value = w.condition;
+      const t = w.temperature_c != null ? `, ${Math.round(w.temperature_c)}°C` : "";
+      $("#weather-note").textContent = `Live weather now: ${w.description}${t} (Open-Meteo). Traffic comes from the model for the day and time above.`;
+    }).catch(() => {});
   }).catch((err) => {
     map.setView([30.7, 76.75], 11);
     $("#region").textContent = "Road network not loaded";
