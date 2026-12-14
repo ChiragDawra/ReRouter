@@ -11,6 +11,7 @@
   const COLORS = { Low: "#22a565", Medium: "#f0a028", High: "#e0453a", jam: "#8e1d1d", closed: "#5b6472" };
   const LEVELS = ["Low", "Medium", "High"];
   const ROAD_WEIGHT = { motorway: 4.5, trunk: 4.5, primary: 3.6, secondary: 2.8, tertiary: 2.2 };
+  const FADED_ROAD = "#8a93a0";
 
   function debounce(fn, ms) {
     let t;
@@ -98,6 +99,7 @@
     selected: "fastest",
     tab: "steps",
     trafficOn: true,
+    trafficFull: false, // with a route on screen, the network is faded unless this is set
     planSeq: 0,
   };
 
@@ -217,15 +219,26 @@
     return COLORS[level];
   }
 
+  // With a route on screen the road network steps back: thin, grey and faint, so the chosen
+  // route reads clearly. Closures and reported jams keep their colour. The Traffic button
+  // switches between this, full traffic colours and no network at all.
+  function trafficFaded() { return !!S.plan && !S.trafficFull; }
+
   function drawTraffic() {
     traffic.layer.clearLayers();
     if (!S.trafficOn || !traffic.levels) return;
+    const faded = trafficFaded();
     // one polyline per colour and weight keeps the canvas fast with thousands of roads
     const groups = new Map();
     traffic.ids.forEach((id, i) => {
       const lvl = LEVELS[+traffic.levels[i]];
-      const color = traffic.closed.has(id) ? COLORS.closed : segColor(id, lvl);
-      const w = ROAD_WEIGHT[traffic.cls[i]] || 2.2;
+      let color = traffic.closed.has(id) ? COLORS.closed : segColor(id, lvl);
+      let w = ROAD_WEIGHT[traffic.cls[i]] || 2.2;
+      if (faded) {
+        const flagged = color === COLORS.closed || color === COLORS.jam;
+        if (!flagged) color = FADED_ROAD;
+        w = Math.max(1, w * 0.55);
+      }
       const key = `${color}|${w}`;
       if (!groups.has(key)) groups.set(key, { color, w, lines: [], ids: [] });
       const g = groups.get(key);
@@ -233,7 +246,8 @@
       g.ids.push(id);
     });
     for (const g of groups.values()) {
-      const pl = L.polyline(g.lines, { renderer: trafficRenderer, color: g.color, weight: g.w, opacity: 0.72, lineCap: "round" });
+      const op = faded ? (g.color === FADED_ROAD ? 0.32 : 0.8) : 0.72;
+      const pl = L.polyline(g.lines, { renderer: trafficRenderer, color: g.color, weight: g.w, opacity: op, lineCap: "round" });
       pl.on("click", (ev) => {
         L.DomEvent.stopPropagation(ev);
         const seg = nearestSegIn(g, ev.latlng);
@@ -751,9 +765,11 @@
   let searchAnim = null;
 
   function clearPlan() {
+    const had = !!S.plan;
     S.plan = null;
     resetExternal();
     routeLayer.clearLayers();
+    if (had) { drawTraffic(); syncTrafficButton(); }
     clearSearchAnim();
     $("#results").hidden = true;
     $("#error").hidden = true;
@@ -789,7 +805,9 @@
     }
     if (seq !== S.planSeq) return;
     if (plan.error) { routeLayer.clearLayers(); showError(plan.error); return; }
+    const fresh = !S.plan;
     S.plan = plan;
+    if (fresh) { drawTraffic(); syncTrafficButton(); }
     rememberTrip();
     resetExternal();
     S.depart = null;
@@ -953,20 +971,20 @@
     for (const r of p.routes) {
       if (r.id === S.selected) continue;
       const line = r.segments.map((s) => s.coords);
-      L.polyline(line, { renderer: altRenderer, color: "#ffffff", weight: 10, opacity: 0.95, interactive: false }).addTo(routeLayer);
-      L.polyline(line, { renderer: altRenderer, color: "#8b95a4", weight: 6, opacity: 0.95 })
+      L.polyline(line, { renderer: altRenderer, color: "#ffffff", weight: 8, opacity: 0.9, interactive: false }).addTo(routeLayer);
+      L.polyline(line, { renderer: altRenderer, color: "#a7b0bc", weight: 5, opacity: 0.9 })
         .on("click", (ev) => { L.DomEvent.stopPropagation(ev); S.selected = r.id; renderPlan(false); })
         .bindTooltip(`${fmtMin(r.minutes)} · ${esc(r.label)}`, { sticky: true })
         .addTo(routeLayer);
     }
     const r = p.routes.find((x) => x.id === S.selected);
     const all = r.segments.map((s) => s.coords);
-    L.polyline(all, { renderer: routeRenderer, color: "#14181f", weight: 11, opacity: 0.55, interactive: false }).addTo(routeLayer);
-    L.polyline(all, { renderer: routeRenderer, color: "#ffffff", weight: 8.5, opacity: 1, interactive: false }).addTo(routeLayer);
+    L.polyline(all, { renderer: routeRenderer, color: "#14181f", weight: 15, opacity: 0.28, interactive: false }).addTo(routeLayer);
+    L.polyline(all, { renderer: routeRenderer, color: "#ffffff", weight: 12, opacity: 1, interactive: false }).addTo(routeLayer);
     // traffic colours along the chosen route, merged into runs
     let run = null;
     const flush = () => {
-      if (run) L.polyline(run.pts, { renderer: routeRenderer, color: run.c, weight: 6, opacity: 1, lineCap: "round" })
+      if (run) L.polyline(run.pts, { renderer: routeRenderer, color: run.c, weight: 7.5, opacity: 1, lineCap: "round" })
         .on("click", (ev) => { L.DomEvent.stopPropagation(ev); openRoad(run_seg(ev.latlng, r), ev.latlng); }).addTo(routeLayer);
     };
     for (const s of r.segments) {
@@ -1139,10 +1157,24 @@
   }
 
   // ------------------------------------------------------------------ map tools
-  $("#tool-traffic").addEventListener("click", (ev) => {
-    S.trafficOn = !S.trafficOn;
-    ev.currentTarget.setAttribute("aria-pressed", String(S.trafficOn));
+  // No route: traffic on / off. With a route: faded network -> full traffic -> off -> faded.
+  function syncTrafficButton() {
+    const b = $("#tool-traffic");
+    const full = S.trafficOn && !trafficFaded();
+    b.setAttribute("aria-pressed", String(full));
+    b.title = !S.trafficOn ? "Show the road network" : full ? (S.plan ? "Hide the road network" : "Hide traffic") : "Show traffic on every road";
+  }
+  $("#tool-traffic").addEventListener("click", () => {
+    if (S.plan) {
+      if (S.trafficOn && !S.trafficFull) { S.trafficFull = true; toast("Showing traffic on every road"); }
+      else if (S.trafficOn) { S.trafficOn = false; S.trafficFull = false; toast("Road network hidden"); }
+      else { S.trafficOn = true; toast("Road network faded so your route stands out"); }
+    } else {
+      S.trafficOn = !S.trafficOn;
+      S.trafficFull = false;
+    }
     if (S.trafficOn) drawTraffic(); else traffic.layer.clearLayers();
+    syncTrafficButton();
   });
   $("#tool-locate").addEventListener("click", () => locate(S.from ? (S.to ? "from" : "to") : "from"));
   $("#tool-share").addEventListener("click", async () => {
@@ -1298,8 +1330,22 @@
     $("#nav-eta").textContent = fmtMin(leftMin);
     $("#nav-arrive").textContent = `Arrive ${fmtClock(Math.floor((arr % 1440) / 60), arr % 60)}`;
     $("#nav-left").textContent = fmtKm(Math.max(0, g.totalM - NAV.along) / 1000);
-    const seg = NAV.route.segments[g.segAt[here.i]];
-    $("#nav-road").textContent = seg ? `${seg.name || "Unnamed road"} · ${{ Low: "free flow", Medium: "busy", High: "heavy traffic" }[seg.level]}` : "";
+    const si = g.segAt[here.i];
+    const seg = NAV.route.segments[si];
+    $("#nav-road").textContent = seg ? `${roadLabel(NAV.route.segments, si)} · ${{ Low: "free flow", Medium: "busy", High: "heavy traffic" }[seg.level]}` : "";
+  }
+
+  // Many small OSM roads carry no name. Say where the road leads instead of "Unnamed road".
+  const CLASS_WORD = { motorway: "Highway", trunk: "Highway", primary: "Main road", secondary: "Main road", tertiary: "Link road",
+    motorway_link: "Slip road", trunk_link: "Slip road", primary_link: "Slip road", secondary_link: "Slip road", residential: "Local street",
+    living_street: "Local street", service: "Service road", unclassified: "Local road" };
+  function roadLabel(segs, i) {
+    const s = segs[i];
+    if (s.name && s.name !== "Unnamed road") return s.name;
+    for (let k = i + 1, m = 0; k < segs.length && m < 3000; m += segs[k].m || 0, k++) {
+      if (segs[k].name && segs[k].name !== "Unnamed road") return `${CLASS_WORD[s.cls] || "Local road"} toward ${segs[k].name}`;
+    }
+    return CLASS_WORD[s.cls] || "Local road";
   }
 
   async function reroute(p, msg) {
