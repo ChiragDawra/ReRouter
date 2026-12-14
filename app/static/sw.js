@@ -1,9 +1,8 @@
 // ReRouter service worker: the app opens even with a bad connection.
 // Pages, scripts and map data: network first, the last good copy when offline.
 // Map tiles: cached as they load (up to 400), so areas you've looked at still draw offline.
-const VERSION = "rr-simple-v4";
-const SHELL = ["/", "/static/simple/simple.css?v=2", "/static/simple/simple.js?v=2", "/static/vendor/leaflet.css", "/static/vendor/leaflet.js",
-  "/static/icons/icon-192.png", "/manifest.webmanifest"];
+const VERSION = "rr-simple-v5";
+const SHELL = ["/static/vendor/leaflet.css", "/static/vendor/leaflet.js", "/static/icons/icon-192.png", "/manifest.webmanifest"];
 const CACHEABLE_API = ["/api/v2/info", "/api/v2/network/main", "/api/v2/network/basemap", "/api/v2/external/providers"];
 
 self.addEventListener("install", (e) => {
@@ -18,7 +17,7 @@ self.addEventListener("activate", (e) => {
 async function networkFirst(req) {
   const cache = await caches.open(VERSION);
   try {
-    const res = await fetch(req);
+    const res = await fetch(req, { cache: "no-cache" }); // always ask the server, never a stale browser copy
     if (res.ok) cache.put(req, res.clone());
     return res;
   } catch (err) {
