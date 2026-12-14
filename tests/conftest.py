@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "app"), str(ROOT / "tests" / "fixtures")]
 warnings.filterwarnings("ignore", message=".*Trying to unpickle estimator.*")
 os.environ["RER_DB"] = ":memory:"                          # never write the real data/rerouter.db in tests
+os.environ["RER_ONLINE_SEARCH"] = "0"                    # tests never call Nominatim
 os.environ["RER_CALIBRATION"] = str(ROOT / "tests" / "_no_calibration.json")  # start uncalibrated
 
 from synthetic_city import REGION, make_overpass  # noqa: E402
