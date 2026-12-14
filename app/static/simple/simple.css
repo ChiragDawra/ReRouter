@@ -44,3 +44,6 @@ h1 { font-size: 18px; margin: 0 0 12px; } h2 { font-size: 17px; margin: 0 0 12px
 .legend i.dot { width: 10px; height: 10px; border-radius: 50%; background: #991b1b; }
 .map-note { margin: 6px 0 0; }
 .foot a { color: inherit; }
+
+/* The hidden attribute must win over every display rule above. */
+[hidden] { display: none !important; }

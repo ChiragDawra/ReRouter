@@ -26,7 +26,7 @@
 
   // map
   const map = L.map("map", { preferCanvas: true });
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19, attribution: "&copy; OpenStreetMap contributors",
   }).addTo(map);
   const layer = L.layerGroup().addTo(map);
@@ -85,6 +85,13 @@
   async function resolveOnline(which) {
     const input = $(`#${which}`);
     const q = input.value.trim();
+    if (q.length < 2) return false;
+    const offline = state.hits[which] && state.hits[which][0];
+    if (offline && offline.cat !== "online") {      // best match from the downloaded map first
+      input.value = offline.name;
+      choose(which, offline);
+      return true;
+    }
     if (q.length < 3) return false;
     message(`Searching the online map for “${q}”…`);
     const r = await api(`geocode?q=${encodeURIComponent(q)}&limit=6`).catch(() => ({ available: false, results: [] }));
@@ -151,7 +158,7 @@
 
   async function findRoute() {
     for (const which of ["from", "to"]) {
-      if (!state[which] && $(`#${which}`).value.trim().length >= 3 && !(await resolveOnline(which))) return;
+      if (!state[which] && $(`#${which}`).value.trim().length >= 2 && !(await resolveOnline(which))) return;
     }
     if (!state.from || !state.to) {
       message("Pick a start and a destination from the suggestions, or click the map.");
