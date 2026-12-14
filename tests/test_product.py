@@ -162,3 +162,10 @@ def test_api_docs_cover_every_endpoint(client):
     rules |= {"/healthz", "/metrics"}
     assert rules <= documented, sorted(rules - documented)
     assert b"ReRouter API" in client.get("/api/docs").data
+
+
+def test_app_files_are_revalidated(client):
+    for path in ("/", "/static/vendor/leaflet.js"):
+        r = client.get(path)
+        if r.status_code == 200:
+            assert "no-cache" in r.headers.get("Cache-Control", ""), path
