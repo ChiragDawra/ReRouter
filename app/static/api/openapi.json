@@ -97,6 +97,51 @@
     ]
    }
   },
+  "/api/v2/geocode": {
+   "get": {
+    "tags": [
+     "Map"
+    ],
+    "summary": "Search any place or address online (OpenStreetMap Nominatim), inside the loaded region",
+    "description": "Called on demand, not on every keystroke, and limited to one request a second server-wide. If the service can't be reached, `available` is false and the app falls back to offline search and map pins. Set RER_ONLINE_SEARCH=0 to turn it off.",
+    "parameters": [
+     {
+      "name": "q",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "minLength": 3
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 10,
+       "default": 6
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {}
+      }
+     },
+     "400": {
+      "description": "Invalid input: the error says which field",
+      "content": {
+       "application/json": {}
+      }
+     }
+    }
+   }
+  },
   "/api/v2/nearest": {
    "get": {
     "tags": [
