@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from flask import Blueprint, jsonify, request
 
+from roadnet import geocode
 from roadnet.service import NetworkMissing, get_planner
 from roadnet.store import REPORT_TTL, get_store
 from roadnet.traffic import WEATHERS
@@ -97,6 +98,14 @@ def weather():
 def search():
     q = request.args.get("q", "")[:80]
     return jsonify(get_planner().search(q, limit=int(request.args.get("limit", 8))))
+
+
+@bp.get("/geocode")
+def geocode_search():
+    """Online place search (Nominatim), limited to the loaded region. Call on demand, not per keystroke."""
+    q = request.args.get("q", "")[:100]
+    limit = _num({"l": request.args.get("limit", 6)}, "l", 6, 1, 10, int)
+    return jsonify(geocode.search(q, get_planner().g.bbox, limit=limit))
 
 
 @bp.get("/nearest")
