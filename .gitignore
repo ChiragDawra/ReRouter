@@ -2,3 +2,6 @@
 __pycache__/
 *.py[cod]
 .DS_Store
+data/osm/
+data/rerouter.db*
+models/calibration*.json

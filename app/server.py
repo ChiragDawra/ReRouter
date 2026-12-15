@@ -15,10 +15,14 @@ from flask import Flask, abort, jsonify, request, send_from_directory
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine import FIG_DIR, TRAFFIC_LEVELS, VEHICLES, WEATHERS, get_engine  # noqa: E402
+from api_v2 import bp as api_v2  # noqa: E402
+import ops  # noqa: E402
 
 STATIC = Path(__file__).resolve().parent / "static"
 app = Flask(__name__, static_folder=str(STATIC), static_url_path="/static")
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0  # always serve fresh UI files
+app.register_blueprint(api_v2)
+ops.install(app)
 
 
 class BadRequest(ValueError):
@@ -76,6 +80,26 @@ def _trip(body):
 
 @app.get("/")
 def index():
+    """The trip planner on the real road network."""
+    return send_from_directory(STATIC / "pro", "index.html")
+
+
+@app.get("/sw.js")
+def service_worker():
+    """Served from the root so it can look after the whole app (install as an app, open offline)."""
+    resp = send_from_directory(STATIC, "sw.js", mimetype="text/javascript")
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    return send_from_directory(STATIC, "manifest.webmanifest", mimetype="application/manifest+json")
+
+
+@app.get("/dashboard")
+def dashboard():
+    """The original CE-2 model dashboard (EDA, model results, zone graph)."""
     return send_from_directory(STATIC, "index.html")
 
 
@@ -131,6 +155,15 @@ def departure():
 
 if __name__ == "__main__":
     get_engine()  # load models + data once before the first request
+    try:
+        from roadnet.service import get_planner
+        pl = get_planner()
+        net = pl.g.summary()
+        print(f"Road network: {pl.region.get('name')} - {net['junctions']:,} junctions, "
+              f"{net['road_km']:,} km of road, {net['places']:,} places")
+    except Exception as err:  # the zone-graph tabs still work without the real network
+        print(f"Real road network not loaded: {err}")
     port = int(os.environ.get("PORT", 8050))
-    print(f"ReRouter UI running at http://127.0.0.1:{port}")
-    app.run(host="127.0.0.1", port=port, debug=False)
+    host = os.environ.get("HOST", "127.0.0.1")
+    print(f"ReRouter trip planner: http://127.0.0.1:{port}   (CE-2 model dashboard: http://127.0.0.1:{port}/dashboard)")
+    app.run(host=host, port=port, debug=False, threaded=True)

@@ -1,0 +1,14 @@
+# docker compose up --build   ->  http://localhost:8050
+services:
+  rerouter:
+    build: .
+    ports:
+      - "8050:8050"
+    environment:
+      # Optional: a free TomTom key adds live-traffic comparison (see docs/DEMO.md)
+      TOMTOM_API_KEY: ${TOMTOM_API_KEY:-}
+    volumes:
+      - rerouter-data:/data   # shared reports, logged trips and the learned calibration survive restarts
+    restart: unless-stopped
+volumes:
+  rerouter-data:

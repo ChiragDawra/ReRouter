@@ -105,3 +105,41 @@ python app/server.py          # then open http://127.0.0.1:8050
 | **Model Insights** | Final metrics, regression and classifier comparisons, confusion matrix, association rules and all 18 notebook figures. |
 
 `app/engine.py` reuses the saved models (`models/*.joblib`) and mirrors the notebook's routing code, so the UI shows the same numbers as the notebook (for example the Z1 → Z7 route saves 45 %). Leaflet and Chart.js are bundled in `app/static/vendor/`, so the app works offline. Only the background map tiles need internet.
+
+---
+
+## 🗺️ Real road network (Chandigarh Tricity + Rajpura)
+
+ReRouter now routes on the **real OpenStreetMap road network** (one-way rules, road names, speed limits),
+with the CE-2 models deciding how fast each road moves. See [`docs/PLAN.md`](docs/PLAN.md) for the design.
+
+```bash
+pip install -r requirements.txt
+python scripts/fetch_network.py     # once, needs internet: downloads roads + places (1-3 min)
+python app/server.py                # http://127.0.0.1:8050
+```
+
+How a road's speed is computed:
+
+```
+speed = free-flow speed (OSM speed limit or road class)  ×  speed_model(traffic, weather) / speed_model(Low, Clear)
+```
+
+Traffic level on each road is sampled from P(traffic | hour) learned from the dataset (big roads follow it fully,
+lanes less), so the same seed replays the same "day". Live weather comes from Open-Meteo (free, no key).
+
+| Module | Role |
+|---|---|
+| `app/roadnet/osm.py` | Overpass download, split ways at junctions, one-ways, largest strongly connected part |
+| `app/roadnet/graph.py` | In-memory road graph (NumPy arrays, SciPy sparse matrix) |
+| `app/roadnet/traffic.py` | ML speed factor, traffic sampling, expected travel time |
+| `app/roadnet/router.py` | Hand-written Dijkstra and A*, SciPy Dijkstra, alternatives, turn-by-turn |
+| `app/roadnet/service.py` | Trip planning, departure-time optimiser, place search, explain mode |
+| `app/api_v2.py` | `/api/v2/*` HTTP API |
+
+### Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest            # 33 tests on a built-in test town; 3 more run once the real network is downloaded
+```

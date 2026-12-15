@@ -1,0 +1,11 @@
+# One-click deploy on Render (render.com): New > Blueprint > pick this repo and branch.
+# The free plan has no disk, so shared reports and trips reset when the service restarts.
+services:
+  - type: web
+    name: rerouter
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: TOMTOM_API_KEY
+        sync: false
