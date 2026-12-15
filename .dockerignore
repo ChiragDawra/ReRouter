@@ -6,7 +6,7 @@ venv
 **/*.py[cod]
 .DS_Store
 notebooks
-reports
+reports/*.pdf
 tests
 docs
 data/osm

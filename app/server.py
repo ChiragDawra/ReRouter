@@ -164,6 +164,8 @@ if __name__ == "__main__":
     except Exception as err:  # the zone-graph tabs still work without the real network
         print(f"Real road network not loaded: {err}")
     port = int(os.environ.get("PORT", 8050))
-    host = os.environ.get("HOST", "127.0.0.1")
+    # A host like Render sets PORT and only reaches the app on 0.0.0.0; on your own laptop it stays private on 127.0.0.1.
+    host = os.environ.get("HOST") or ("0.0.0.0" if "PORT" in os.environ else "127.0.0.1")
     print(f"ReRouter trip planner: http://127.0.0.1:{port}   (CE-2 model dashboard: http://127.0.0.1:{port}/dashboard)")
+    print(f"Listening on {host}:{port}")
     app.run(host=host, port=port, debug=False, threaded=True)

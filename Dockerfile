@@ -17,6 +17,7 @@ RUN pip install --no-cache-dir -r requirements-server.txt
 COPY app app
 COPY models models
 COPY data data
+COPY reports reports
 COPY scripts scripts
 
 RUN useradd --create-home rerouter && mkdir -p /data && chown rerouter /data
